@@ -42,24 +42,15 @@ async function migrateRoasterFieldInMutation(): Promise<void> {
   try {
     const separator = roasterSeparator || ' ';
     const beans = await coffeeBeanRepository.list();
-    // 按需迁移：只处理没有 roaster 字段的咖啡豆
-    const beansToMigrate = beans.filter(bean => !bean.roaster);
-
-    if (beansToMigrate.length === 0) {
-      return;
-    }
-
-    const updates = beansToMigrate.map(bean => {
-      const extractedRoaster = extractRoasterFromName(bean.name, separator);
-      // 识别不到烘焙商时保持为空（可选字段）
-      const roaster = extractedRoaster ?? undefined;
-      const name = extractedRoaster
-        ? removeRoasterFromName(bean.name, separator)
-        : bean.name;
-
-      return { ...bean, roaster, name };
+    const updates = beans.flatMap(bean => {
+      if (bean.roaster) return [];
+      const roaster = extractRoasterFromName(bean.name, separator);
+      if (!roaster) return [];
+      const name = removeRoasterFromName(bean.name, separator);
+      return [{ ...bean, roaster, name }];
     });
 
+    if (updates.length === 0) return;
     await coffeeBeanRepository.upsertMany(updates);
     await getCoffeeBeanStore().refreshBeans();
 

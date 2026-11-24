@@ -2,11 +2,20 @@ import type { CoffeeBeanRepository } from '@/lib/data/contracts';
 import type { CoffeeBean } from '@/types/app';
 import { decodeCoffeeBean, encodeCoffeeBean } from '../codecs';
 import type { CoffeeBeanRow } from '../schemaV1';
-import type { SqliteDriver, SqliteExecutor } from '../driver';
+import type { SqliteDriver, SqliteExecutor, SqlRow } from '../driver';
 import { countTable, placeholders, queryOptionalRow } from './sqlHelpers';
 import { assertNoInlineImageFields } from './subjectRepositoryGuards';
 
 const COFFEE_BEAN_IMAGE_FIELDS = ['image', 'backImage'] as const;
+
+function readCoffeeBeanSubject(row: SqlRow): CoffeeBean {
+  const bean = decodeCoffeeBean(row as unknown as CoffeeBeanRow);
+  // Legacy snapshots can contain empty image slots. They carry no image data.
+  for (const field of COFFEE_BEAN_IMAGE_FIELDS) {
+    if (bean[field] === null || bean[field] === '') delete bean[field];
+  }
+  return bean;
+}
 
 /** Executor-scoped operations can be composed inside a storage transaction. */
 export async function listCoffeeBeans(
@@ -17,7 +26,7 @@ export async function listCoffeeBeans(
      FROM coffee_beans
      ORDER BY id ASC`
   );
-  return rows.map(row => decodeCoffeeBean(row as unknown as CoffeeBeanRow));
+  return rows.map(readCoffeeBeanSubject);
 }
 
 export async function getCoffeeBean(
@@ -31,7 +40,7 @@ export async function getCoffeeBean(
      WHERE id = ?`,
     [id]
   );
-  return row ? decodeCoffeeBean(row as unknown as CoffeeBeanRow) : undefined;
+  return row ? readCoffeeBeanSubject(row) : undefined;
 }
 
 export async function countCoffeeBeans(
