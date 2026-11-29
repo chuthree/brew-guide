@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => {
       textZoomLevel: 110,
     },
     importedSettings: vi.fn(),
+    importedPlan: vi.fn(),
+    streamedRecord: vi.fn(),
     countBeans: vi.fn(async () => 0),
     syncActive: false,
     normalizeCoffeeBeans: vi.fn((beans: unknown[]) => beans),
@@ -141,6 +143,10 @@ vi.mock('@/lib/data/repositories', () => ({
     importData: async (
       plan: import('@/lib/data/importData').DataImportPlan
     ) => {
+      mocks.importedPlan(plan);
+      if (plan.streamed)
+        for await (const record of plan.streamed.records)
+          mocks.streamedRecord(record);
       if (plan.settings) mocks.importedSettings(plan.settings);
       if (plan.coffeeBeans)
         await mocks.replaceCoffeeBeansWithSplitImages(plan.coffeeBeans, {
@@ -380,6 +386,69 @@ describe('DataManager.importAllData', () => {
     expect(mocks.importedSettings).toHaveBeenLastCalledWith(
       expect.objectContaining(mocks.settings)
     );
+  });
+
+  it.each(['json', 'file'])(
+    'keeps the last duplicate id and ordered unique presets for %s',
+    async mode => {
+      const first = { id: 'a', name: 'first', timestamp: 1 };
+      const last = { ...first, name: 'last' };
+      const records = [first, last];
+      const json = JSON.stringify({
+        data: {
+          coffeeBeans: records,
+          brewingNotes: records,
+          customEquipments: records,
+          grinders: records,
+          customMethodsByEquipment: { cup: records },
+          customPresets: { origins: ['A', 1, 'B', 'A', ''] },
+        },
+      });
+      const result = await DataManager.importAllData(
+        mode === 'file' ? new Blob([json]) : json
+      );
+      expect(result.success).toBe(true);
+      expect(mocks.importedPlan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customEquipments: [last],
+          grinders: [last],
+          methods: [{ equipmentId: 'cup', methods: [last] }],
+          settings: expect.objectContaining({
+            customPresets: expect.objectContaining({ origins: ['A', 'B'] }),
+          }),
+        })
+      );
+      if (mode === 'json')
+        expect(mocks.importedPlan).toHaveBeenCalledWith(
+          expect.objectContaining({ coffeeBeans: [last], brewingNotes: [last] })
+        );
+      else
+        expect(
+          mocks.streamedRecord.mock.calls.map(([record]) => record)
+        ).toEqual([
+          { section: 'coffeeBeans', value: last },
+          { section: 'brewingNotes', value: last },
+        ]);
+    }
+  );
+
+  it('applies the same id rule to legacy grinders and rejects missing ids', async () => {
+    const restore = (grinders: unknown) =>
+      DataManager.importAllData(
+        JSON.stringify({ data: { brewGuideSettings: { grinders } } })
+      );
+    expect(
+      (
+        await restore([
+          { id: 'g', name: 'old' },
+          { id: 'g', name: 'new' },
+        ])
+      ).success
+    ).toBe(true);
+    expect(mocks.replaceGrinders).toHaveBeenCalledWith([
+      { id: 'g', name: 'new' },
+    ]);
+    expect((await restore([{ name: 'missing id' }])).success).toBe(false);
   });
 
   it('imports notes and beans through explicit IndexedDB replacement flows', async () => {

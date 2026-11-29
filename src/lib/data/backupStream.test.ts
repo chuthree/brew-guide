@@ -73,7 +73,6 @@ describe('streamed backup reader', () => {
 
   it.each([
     '{"data":{"coffeeBeans":[{"id":"a"}]',
-    '{"data":{"coffeeBeans":[{"id":"a"},{"id":"a"}]}}',
     '{"data":{"coffeeBeans":{}}}',
     '{"data":{"coffeeBeans":[null]}}',
     '{"data":{"coffeeBeans":[],"coffeeBeans":[]}}',

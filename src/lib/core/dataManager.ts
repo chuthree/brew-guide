@@ -91,6 +91,23 @@ type LegacyCoffeeBeanRecord = _CoffeeBean & {
   type?: unknown;
 };
 
+function uniqueImportRecords(records: unknown, section: string) {
+  if (!Array.isArray(records)) throw new Error(`${section} 格式无效，应为数组`);
+  const unique = new Map<string, Record<string, unknown>>();
+  for (const record of records) {
+    if (
+      !record ||
+      typeof record !== 'object' ||
+      Array.isArray(record) ||
+      typeof record.id !== 'string' ||
+      !record.id.trim()
+    )
+      throw new Error(`${section} 中存在缺少有效 id 的记录`);
+    unique.set(record.id, record);
+  }
+  return [...unique.values()];
+}
+
 // 使用从 config.ts 导入的 BrewingNote 类型
 
 /**
@@ -456,6 +473,10 @@ export const DataManager = {
         let document: ImportData;
         const file = typeof jsonString === 'string' ? undefined : jsonString;
         const streamedSections = new Set<'coffeeBeans' | 'brewingNotes'>();
+        const remaining = {
+          coffeeBeans: new Map<string, number>(),
+          brewingNotes: new Map<string, number>(),
+        };
         if (file) {
           const { readBackupStream } = await import('@/lib/data/backupStream');
           let parsed: ImportData | undefined;
@@ -463,6 +484,11 @@ export const DataManager = {
             options.onProgress?.('checking', fraction)
           )) {
             if (event.section === 'document') parsed = event.value;
+            else {
+              const counts = remaining[event.section];
+              const id = event.value.id as string;
+              counts.set(id, (counts.get(id) ?? 0) + 1);
+            }
           }
           if (!parsed?.data) throw new Error('备份文件不完整');
           document = parsed;
@@ -491,21 +517,7 @@ export const DataManager = {
           'grinders',
         ] as const) {
           if (!Object.hasOwn(data, key)) continue;
-          const records = data[key];
-          if (
-            !Array.isArray(records) ||
-            records.some(
-              record =>
-                !record ||
-                typeof record !== 'object' ||
-                Array.isArray(record) ||
-                typeof record.id !== 'string' ||
-                !record.id.trim()
-            )
-          )
-            throw new Error(`${key} 格式无效，应为包含有效 id 的记录数组`);
-          if (new Set(records.map(record => record.id)).size !== records.length)
-            throw new Error(`${key} 中存在重复 id`);
+          data[key] = uniqueImportRecords(data[key], key);
         }
         if (Array.isArray(data.coffeeBeans)) {
           plan.coffeeBeans = normalizeCoffeeBeans(
@@ -582,16 +594,11 @@ export const DataManager = {
             };
           }
           const legacyGrinders = incoming.grinders;
-          if (!plan.grinders && Array.isArray(legacyGrinders)) {
-            plan.grinders = legacyGrinders.filter(
-              g => g && typeof g === 'object' && g.id && g.name
-            );
-            if (
-              new Set(plan.grinders.map(grinder => grinder.id)).size !==
-              plan.grinders.length
-            )
-              throw new Error('grinders 中存在重复 id');
-          }
+          if (!plan.grinders && legacyGrinders !== undefined)
+            plan.grinders = uniqueImportRecords(
+              legacyGrinders,
+              'grinders'
+            ) as unknown as Grinder[];
           plan.settings = normalizeImportedSettings(
             settings as _SettingsOptions
           );
@@ -609,12 +616,16 @@ export const DataManager = {
             const values = Object.hasOwn(presets, key)
               ? (presets as Record<string, unknown>)[key]
               : [];
-            if (
-              !Array.isArray(values) ||
-              values.some(value => typeof value !== 'string')
-            )
-              throw new Error(`customPresets.${key} 格式无效，应为字符串数组`);
-            normalized[key] = values;
+            if (!Array.isArray(values))
+              throw new Error(`customPresets.${key} 格式无效，应为数组`);
+            normalized[key] = [
+              ...new Set(
+                values.filter(
+                  (v): v is string =>
+                    typeof v === 'string' && v.trim().length > 0
+                )
+              ),
+            ];
           }
           plan.settings = {
             ...(plan.settings ?? currentSettings),
@@ -629,7 +640,13 @@ export const DataManager = {
             ([equipmentId, values]) => {
               if (!equipmentId.trim() || !Array.isArray(values))
                 throw new Error('自定义方案格式无效');
-              return { equipmentId, methods: values as _Method[] };
+              return {
+                equipmentId,
+                methods: uniqueImportRecords(
+                  values,
+                  '自定义方案'
+                ) as unknown as _Method[],
+              };
             }
           );
         }
@@ -715,6 +732,15 @@ export const DataManager = {
               for await (const event of readBackupStream(file, fraction =>
                 options.onProgress?.('importing', fraction)
               )) {
+                if (event.section === 'document') continue;
+                const counts = remaining[event.section];
+                const id = event.value.id as string;
+                const left = counts.get(id)! - 1;
+                if (left > 0) {
+                  counts.set(id, left);
+                  continue;
+                }
+                counts.delete(id);
                 if (event.section === 'coffeeBeans') {
                   let [bean] = normalizeCoffeeBeans(
                     [event.value as unknown as _CoffeeBean],

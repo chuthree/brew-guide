@@ -28,10 +28,6 @@ export async function* readBackupStream(
   let complete = false;
   const sections = new Set<string>();
   const rootKeys = new Set<string>();
-  const ids = {
-    coffeeBeans: new Set<string>(),
-    brewingNotes: new Set<string>(),
-  };
   parser.onToken = ({ token, offset }) => {
     tokenOffset = offset;
     if (token === TokenType.LEFT_BRACE || token === TokenType.LEFT_BRACKET) {
@@ -53,9 +49,6 @@ export async function* readBackupStream(
     if (streamed && stack.length === 3) {
       if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim())
         throw new Error(`${section} 中存在缺少有效 id 的记录`);
-      if (ids[section].has(value.id))
-        throw new Error(`${section} 中存在重复 id`);
-      ids[section].add(value.id);
       queue.push({ section, value });
       // The parser owns the array; remove completed payloads before reading more bytes.
       if (Array.isArray(parent)) parent.length = 0;
