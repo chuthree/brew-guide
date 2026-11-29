@@ -32,16 +32,9 @@ export interface IStorageClient {
   clearDiagnostic?(): void;
   uploadFile(
     key: string,
-    content: string,
-    expectedEtag?: string | null
+    content: string
   ): Promise<boolean | { success: false; error: string }>;
-  readSyncFile(key: string): Promise<{ content: string; etag: string } | null>;
-  uploadFileWithLock?(
-    key: string,
-    content: string,
-    expectedEtag: string | null,
-    probeKey: string
-  ): Promise<boolean | { success: false; error: string }>;
+  readSyncFile(key: string): Promise<string | null>;
   downloadFile(key: string): Promise<string | null>;
   deleteFile(key: string): Promise<boolean>;
   listFilesSimple(
@@ -195,6 +188,27 @@ export abstract class BaseSyncManager {
     this.baselineKey = `cloud-sync-base-v1:${await calculateHash(JSON.stringify(target))}`;
   }
 
+  private async backupUploadedFile(
+    key: string,
+    hash: string,
+    result: SyncResult,
+    addLog: (msg: string) => void,
+    lastBackupHash?: string
+  ) {
+    if (
+      !(await this.getBackupManager().performBackupAfterUpload(
+        this.client!,
+        key,
+        hash,
+        lastBackupHash
+      ))
+    ) {
+      const warning = '主文件已上传，但云端历史备份维护失败';
+      result.warnings = [...(result.warnings ?? []), warning];
+      addLog(warning);
+    }
+  }
+
   private async performMerge(
     result: SyncResult,
     addLog: (message: string) => void
@@ -208,11 +222,10 @@ export abstract class BaseSyncManager {
     let base = baseline ? parseSyncDocument(baseline) : undefined;
     baseline = null;
     const remoteFile = await this.client!.readSyncFile(key);
-    if (!remoteFile && base)
+    if (remoteFile === null && base)
       throw new Error('云端同步文件已被删除，请先确认云端目录或使用手动上传');
-    const remote = remoteFile
-      ? parseSyncDocument(remoteFile.content)
-      : undefined;
+    const remote =
+      remoteFile === null ? undefined : parseSyncDocument(remoteFile);
     const merged = remote
       ? mergeSyncData(base?.data, local.data, remote.data)
       : { data: local.data, conflicts: [] };
@@ -275,20 +288,7 @@ export abstract class BaseSyncManager {
     const upload = !remote || !syncDataEqual(remote.data, merged.data);
     const download = !syncDataEqual(local.data, merged.data);
 
-    // 保存两侧业务数据快照，剔除连接凭据后仍可用于恢复。
     if (upload || download) {
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      for (const [side, snapshot] of [
-        ['local', localContent],
-        ['remote', remoteFile?.content],
-      ] as const) {
-        if (!snapshot) continue;
-        const backup = await this.client!.uploadFile(
-          `backups/backup-${stamp}-${side}-${crypto.randomUUID()}.json`,
-          JSON.stringify(parseSyncDocument(snapshot))
-        );
-        if (backup !== true) throw new Error('同步前备份失败，未覆盖数据');
-      }
       const latest = await this.getFileContent(key);
       if (
         !latest ||
@@ -298,64 +298,20 @@ export abstract class BaseSyncManager {
       }
     }
     if (upload) {
-      // 用独立对象确认服务/代理确实执行条件头，不能默默退化为覆盖。
-      const probeKey = `.brew-guide-sync-check-${crypto.randomUUID()}.json`;
-      const created = await this.client!.uploadFile(probeKey, '{}');
-      if (created !== true)
-        throw new Error('无法创建同步校验临时文件，已停止同步');
-      let uploaded: boolean | { success: false; error: string };
-      try {
-        // 只验证本次主文件写入需要的条件：更新校验版本，首次创建防止覆盖。
-        this.client!.clearDiagnostic?.();
-        const probe = await this.client!.uploadFile(
-          probeKey,
-          '{"probe":true}',
-          remoteFile ? '"missing-version"' : null
-        );
-        if (
-          probe !== true &&
-          this.client!.getLastDiagnostic?.()?.status === 412
-        ) {
-          this.client!.clearDiagnostic?.();
-          addLog('使用云端版本校验写入合并结果');
-          uploaded = await this.client!.uploadFile(
-            key,
-            content,
-            remoteFile?.etag ?? null
-          );
-        } else if (probe === true && this.client!.uploadFileWithLock) {
-          addLog('版本条件头不可用，验证 WebDAV 独占锁后写入合并结果');
-          uploaded = await this.client!.uploadFileWithLock(
-            key,
-            content,
-            remoteFile?.etag ?? null,
-            probeKey
-          );
-          const diagnostic = this.client!.getLastDiagnostic?.();
-          if (
-            uploaded === true &&
-            diagnostic?.operation === 'unlock' &&
-            diagnostic.error
-          ) {
-            result.warnings = [...(result.warnings ?? []), diagnostic.error];
-          }
-        } else {
-          throw new Error(
-            remoteFile
-              ? '云存储或代理未确认支持版本校验，已停止同步；可继续使用手动上传、下载'
-              : '云端尚无同步文件，且云存储或代理未确认支持防重复创建；请先手动上传一次，再使用同步'
-          );
-        }
-      } finally {
-        if (!(await this.client!.deleteFile(probeKey)))
-          addLog('同步校验临时文件清理失败');
-      }
+      const uploaded = await this.client!.uploadFile(key, content);
       if (uploaded !== true) {
         throw new Error(
-          `合并写入失败，云端可能已被其他设备更新，请重试：${typeof uploaded === 'object' ? uploaded.error : '请求失败'}`
+          `合并写入失败：${typeof uploaded === 'object' ? uploaded.error : '请求失败'}`
         );
       }
       result.uploadedFiles = 1;
+      const { calculateHash } = await import('@/lib/s3/utils');
+      await this.backupUploadedFile(
+        key,
+        await calculateHash(content),
+        result,
+        addLog
+      );
     }
     if (download) {
       const { DataManager } = await import('@/lib/core/dataManager');
@@ -363,8 +319,7 @@ export abstract class BaseSyncManager {
         preserveDeviceSettings: true,
         expectedSyncData: local.data,
       });
-      if (!imported.success)
-        throw new Error(`${imported.message}；同步前数据保留在备份历史中`);
+      if (!imported.success) throw new Error(imported.message);
       result.downloadedFiles = 1;
     }
     await Storage.set(this.baselineKey, content);
@@ -376,8 +331,6 @@ export abstract class BaseSyncManager {
     }
     result.success = true;
     result.message = upload || download ? '数据同步完成' : '数据已是最新';
-    if (upload || download)
-      await this.getBackupManager().cleanupOldBackups(this.client!);
   }
 
   /**
@@ -424,18 +377,13 @@ export abstract class BaseSyncManager {
     // 2. 通过服务器端复制创建备份（不消耗客户端带宽）
     addLog('正在创建备份...');
     const lastBackupHash = remoteMetadata?.backupHistory?.slice(-1)[0]?.hash;
-    const backupCreated =
-      await this.getBackupManager().performBackupAfterUpload(
-        this.client!,
-        'brew-guide-data.json',
-        hash,
-        lastBackupHash
-      );
-    if (!backupCreated) {
-      const warning = '备份创建失败，主文件已上传，将继续更新同步元数据';
-      result.warnings = [...(result.warnings ?? []), warning];
-      addLog(warning);
-    }
+    await this.backupUploadedFile(
+      'brew-guide-data.json',
+      hash,
+      result,
+      addLog,
+      lastBackupHash
+    );
 
     // 3. 更新元数据
     const metadataUpdated = await this.updateMetadataAfterSync(

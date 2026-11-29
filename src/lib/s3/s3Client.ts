@@ -200,8 +200,7 @@ export class S3Client {
    */
   async uploadFile(
     key: string,
-    content: string | ArrayBuffer,
-    expectedEtag?: string | null
+    content: string | ArrayBuffer
   ): Promise<boolean | { success: false; error: string }> {
     try {
       const fullKey = this.getFullKey(key);
@@ -212,11 +211,6 @@ export class S3Client {
         'PUT',
         url,
         {
-          ...(expectedEtag === null
-            ? { 'If-None-Match': '*' }
-            : expectedEtag
-              ? { 'If-Match': expectedEtag }
-              : {}),
           'Content-Type': key.endsWith('.json')
             ? 'application/json'
             : 'application/octet-stream',
@@ -343,9 +337,7 @@ export class S3Client {
     }
   }
 
-  async readSyncFile(
-    key: string
-  ): Promise<{ content: string; etag: string } | null> {
+  async readSyncFile(key: string): Promise<string | null> {
     const url = this.buildObjectUrl(this.getFullKey(key));
     const { requestUrl, headers } = await this.prepareRequest('GET', url);
     const response = await this.request(requestUrl, {
@@ -355,13 +347,7 @@ export class S3Client {
     if (response.status === 404) return null;
     if (!response.ok)
       throw new Error(`读取云端数据失败：HTTP ${response.status}`);
-    const etag = response.headers.get('etag');
-    if (!etag || etag.startsWith('W/')) {
-      throw new Error(
-        '云端未提供可用于安全同步的 ETag，请检查存储服务及 CORS 的 ExposeHeaders 配置'
-      );
-    }
-    return { content: await response.text(), etag };
+    return response.text();
   }
 
   /**

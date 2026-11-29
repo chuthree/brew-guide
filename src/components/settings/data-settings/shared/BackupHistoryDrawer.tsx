@@ -91,13 +91,7 @@ export const BackupHistoryDrawer: React.FC<BackupHistoryDrawerProps> = ({
                       {formatDate(backup.timestamp)}
                     </div>
                     <div className="text-xs text-neutral-500">
-                      {backup.key.includes('-local-')
-                        ? '同步前 · 发起设备'
-                        : backup.key.includes('-remote-')
-                          ? '同步前 · 云端'
-                          : index === 0
-                            ? '最新'
-                            : `${index + 1} 个版本前`}
+                      {index === 0 ? '最新' : `${index + 1} 个版本前`}
                     </div>
                   </div>
                   <button
@@ -115,7 +109,7 @@ export const BackupHistoryDrawer: React.FC<BackupHistoryDrawerProps> = ({
           </div>
         )}
         <p className="text-xs text-neutral-400">
-          同步前保留双方快照，手动上传后保留备份，成功后最多保留 5 个历史版本
+          主文件上传后在云端创建备份，最多保留 5 个自动备份版本
         </p>
       </ActionDrawer.Content>
       <ActionDrawer.Actions>

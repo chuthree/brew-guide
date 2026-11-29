@@ -15,6 +15,7 @@ vi.mock('@/lib/core/dataManager', () => ({
   DataManager: { importAllData: mocks.importAllData },
 }));
 vi.mock('@/lib/s3/utils', () => ({
+  calculateHash: vi.fn().mockResolvedValue('hash'),
   createFilesMetadataFromData: vi.fn().mockResolvedValue({}),
 }));
 
@@ -62,16 +63,14 @@ class Manager extends BaseSyncManager {
 function setup() {
   const client = {
     uploadFile: vi.fn().mockResolvedValue(true),
-    readSyncFile: vi
-      .fn()
-      .mockResolvedValue({ content: document('remote'), etag: '"v1"' }),
-    getLastDiagnostic: vi.fn().mockReturnValue({ status: 412 }),
+    readSyncFile: vi.fn().mockResolvedValue(document('remote')),
+    getLastDiagnostic: vi.fn(),
     clearDiagnostic: vi.fn(),
     deleteFile: vi.fn(),
     listFilesSimple: vi.fn().mockResolvedValue([]),
     testConnection: vi.fn(),
     downloadFile: vi.fn(),
-    copyFile: vi.fn(),
+    copyFile: vi.fn().mockResolvedValue(true),
   };
   return { client, manager: new Manager(client) };
 }
@@ -191,12 +190,12 @@ describe('safe cloud sync', () => {
     expect(client.uploadFile).not.toHaveBeenCalled();
   });
 
-  it('stops before import if a recovery backup fails', async () => {
+  it('imports a download-only merge without uploading any files', async () => {
     const { client, manager } = setup();
-    client.uploadFile.mockResolvedValue(false);
-    expect((await manager.sync()).success).toBe(false);
-    expect(mocks.importAllData).not.toHaveBeenCalled();
-    expect(mocks.set).not.toHaveBeenCalled();
+    expect((await manager.sync()).success).toBe(true);
+    expect(client.uploadFile).not.toHaveBeenCalled();
+    expect(client.copyFile).not.toHaveBeenCalled();
+    expect(mocks.importAllData).toHaveBeenCalledOnce();
   });
 
   it('does not report success or advance the baseline when import fails', async () => {
@@ -211,112 +210,37 @@ describe('safe cloud sync', () => {
     expect(mocks.set).not.toHaveBeenCalled();
   });
 
-  it('preserves the downloaded version when conditionally uploading', async () => {
-    const { client, manager } = setup();
-    client.readSyncFile.mockResolvedValue({
-      content: document('base'),
-      etag: '"v1"',
-    });
-    manager.local = document('local');
-    client.uploadFile.mockImplementation(
-      async (key: string, _content: string, expectedEtag?: string | null) =>
-        key.startsWith('.brew-guide-sync-check-') && expectedEtag !== undefined
-          ? false
-          : true
-    );
-    expect((await manager.sync()).success).toBe(true);
-    expect(client.uploadFile).toHaveBeenCalledWith(
-      'brew-guide-data.json',
-      expect.any(String),
-      '"v1"'
-    );
-    expect(mocks.set).toHaveBeenCalledWith('target', expect.any(String));
-  });
-
-  it('refuses a server that ignores conditional headers', async () => {
-    const { client, manager } = setup();
-    client.readSyncFile.mockResolvedValue({
-      content: document('base'),
-      etag: '"v1"',
-    });
-    manager.local = document('local');
-    expect((await manager.sync()).success).toBe(false);
-    expect(
-      client.uploadFile.mock.calls.some(
-        ([key]) => key === 'brew-guide-data.json'
-      )
-    ).toBe(false);
-    expect(mocks.set).not.toHaveBeenCalled();
-  });
-
   it.each([true, false])(
-    'uses the verified lock fallback and only advances on success (%s)',
-    async success => {
-      const { client } = setup();
-      const uploadFileWithLock = vi.fn().mockResolvedValue(success);
-      const manager = new Manager({ ...client, uploadFileWithLock });
-      client.readSyncFile.mockResolvedValue({
-        content: document('base'),
-        etag: '"v1"',
-      });
+    'uploads the main file once and reports server copy outcome (%s)',
+    async copied => {
+      const { client, manager } = setup();
+      client.readSyncFile.mockResolvedValue(document('base'));
       manager.local = document('local');
-      expect((await manager.sync()).success).toBe(success);
-      expect(uploadFileWithLock).toHaveBeenCalledWith(
+      client.copyFile.mockResolvedValue(copied);
+      const result = await manager.sync();
+      expect(result.success).toBe(true);
+      expect(client.uploadFile.mock.calls).toEqual([
+        ['brew-guide-data.json', expect.any(String)],
+      ]);
+      const content = client.uploadFile.mock.calls[0][1];
+      expect(JSON.parse(content)).toMatchObject(JSON.parse(manager.local));
+      expect(client.copyFile).toHaveBeenCalledWith(
         'brew-guide-data.json',
-        expect.any(String),
-        '"v1"',
-        expect.stringContaining('.brew-guide-sync-check-')
+        expect.stringMatching(/^backups\/backup-/)
       );
-      expect(
-        client.uploadFile.mock.calls.some(
-          ([key]) => key === 'brew-guide-data.json'
-        )
-      ).toBe(false);
-      expect(mocks.set).toHaveBeenCalledTimes(success ? 1 : 0);
+      expect(result.warnings?.length ?? 0).toBe(copied ? 0 : 1);
+      expect(mocks.set).toHaveBeenCalledWith('target', content);
     }
   );
 
-  it('routes first creation through locks and preserves unlock warnings after a successful commit', async () => {
-    const { client } = setup();
+  it('does not advance the baseline or copy after a failed first upload', async () => {
+    const { client, manager } = setup();
     mocks.get.mockResolvedValue(null);
     client.readSyncFile.mockResolvedValue(null);
-    client.deleteFile.mockResolvedValue(true);
-    const uploadFileWithLock = vi.fn().mockImplementation(async () => {
-      client.getLastDiagnostic.mockReturnValue({
-        operation: 'unlock',
-        error: '等待锁过期',
-        status: 500,
-      });
-      return true;
-    });
-    const manager = new Manager({ ...client, uploadFileWithLock });
-    const result = await manager.sync();
-    expect(result.success).toBe(true);
-    expect(result.warnings).toContain('等待锁过期');
-    expect(uploadFileWithLock).toHaveBeenCalledWith(
-      'brew-guide-data.json',
-      expect.any(String),
-      null,
-      expect.any(String)
-    );
-    expect(mocks.set).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not fall back to locks on authentication or transport failures', async () => {
-    const { client } = setup();
-    client.readSyncFile.mockResolvedValue({
-      content: document('base'),
-      etag: '"v1"',
-    });
-    client.uploadFile.mockImplementation(
-      async (_key, _content, etag) => etag === undefined
-    );
-    client.getLastDiagnostic.mockReturnValue({ status: 403 });
-    const uploadFileWithLock = vi.fn();
-    const manager = new Manager({ ...client, uploadFileWithLock });
-    manager.local = document('local');
+    client.uploadFile.mockResolvedValue(false);
     expect((await manager.sync()).success).toBe(false);
-    expect(uploadFileWithLock).not.toHaveBeenCalled();
+    expect(client.uploadFile).toHaveBeenCalledOnce();
+    expect(client.copyFile).not.toHaveBeenCalled();
     expect(mocks.set).not.toHaveBeenCalled();
   });
 });

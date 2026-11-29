@@ -95,8 +95,6 @@ export interface SyncOptions {
   autoResolve?: boolean;
   /** 是否执行干运行（只计划不执行） */
   dryRun?: boolean;
-  /** 同步保护选项 */
-  protection?: SyncProtectionOptions;
   /** 进度回调 */
   onProgress?: (progress: SyncProgress) => void;
 }
@@ -117,18 +115,6 @@ export interface SyncProgress {
   percentage: number;
   /** 阶段描述 */
   message: string;
-}
-
-/**
- * 同步保护选项
- */
-export interface SyncProtectionOptions {
-  /** 最大删除文件比例（0-1），超过则警告 */
-  maxDeletePercent?: number;
-  /** 最大删除文件数量，超过则警告 */
-  maxDeleteCount?: number;
-  /** 是否在同步前备份 */
-  backupBeforeSync?: boolean;
 }
 
 /**

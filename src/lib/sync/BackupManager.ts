@@ -1,6 +1,6 @@
 /**
  * 备份管理器
- * 负责同步前的自动备份、历史记录维护和旧备份清理
+ * 负责上传后的自动备份、历史记录维护和旧备份清理
  */
 
 import type { IStorageClient } from './BaseSyncManager';
@@ -9,7 +9,7 @@ import type { BackupRecord } from '@/lib/s3/types';
 const BACKUP_DIR = 'backups';
 const MAX_BACKUPS = 5;
 const BACKUP_KEY_PATTERN =
-  /^backups\/backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?:-(?:local|remote)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?\.json$/;
+  /^backups\/backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/;
 
 export class BackupManager {
   constructor(private serviceName: string) {}
@@ -69,9 +69,7 @@ export class BackupManager {
    * 格式: backup-2025-12-27T14-45-51-947Z.json
    */
   private parseTimestampFromKey(key: string): number {
-    const match = key.match(
-      /backup-(\d{4}-\d{2}-\d{2}T[\d-]+Z)(?:-(?:local|remote)-[\w-]+)?\.json/
-    );
+    const match = key.match(/backup-(\d{4}-\d{2}-\d{2}T[\d-]+Z)\.json/);
     if (match) {
       const isoString = match[1].replace(
         /-(\d{2})-(\d{2})-(\d{3})Z/,
