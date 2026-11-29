@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
   protected void onCreate(android.os.Bundle savedInstanceState) {
     registerPlugin(BrewGuideGalleryPlugin.class);
     registerPlugin(BrewGuideDocumentPlugin.class);
+    registerPlugin(BrewGuideExternalLinksPlugin.class);
     registerPlugin(BrewGuideSyncHttpPlugin.class);
     registerPlugin(com.brewguide.app.provider.BrewGuideDatabasePlugin.class);
     registerPlugin(com.brewguide.app.provider.BrewGuideProviderPlugin.class);
@@ -42,10 +43,12 @@ public class MainActivity extends BridgeActivity {
             persistWebViewCrash(detail);
             clearDatabaseSessions();
 
-            if (webView != null) {
-              webView.destroy();
+            if (webView.getParent() instanceof android.view.ViewGroup) {
+              ((android.view.ViewGroup) webView.getParent()).removeView(webView);
             }
-
+            // BridgeActivity disposes the old bridge and WebView during teardown.
+            // A terminated renderer cannot process any more touch or Back events.
+            if (!isFinishing() && !isDestroyed()) recreate();
             return true;
           }
         });

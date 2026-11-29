@@ -349,20 +349,6 @@ class ModalHistoryManager {
   }
 
   /**
-   * 清空栈（不触发历史操作）
-   * 用于页面刷新或特殊重置场景
-   */
-  clear(): void {
-    this.state.stack = [];
-    this.state.isProcessing = false;
-    this.state.isClosingProgrammatically = false;
-    this.state.nextPopStateSource = 'history';
-    if (process.env.NODE_ENV === 'development') {
-      console.log('[ModalHistory] 栈已清空');
-    }
-  }
-
-  /**
    * 主动关闭指定模态框并清理浏览器历史
    * 用于表单提交成功后关闭、页面跳转时关闭等场景
    *
