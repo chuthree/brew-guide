@@ -10,9 +10,8 @@
       "allow": [
         { "url": "https://**" },
         { "url": "http://**" },
-        { "url": "http://localhost:*" },
-        { "url": "http://127.0.0.1:*" },
-        { "url": "http://[\\:\\:1]:*" }
+        { "url": "http://**:*" },
+        { "url": "https://**:*" }
       ]
     },
     "core:window:allow-start-dragging",

@@ -84,11 +84,10 @@ async function androidCloudFetch(
   }
 }
 
-function requireSecureUrl(value: string): void {
+function validateHttpUrl(value: string): void {
   const parsed = new URL(value);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) {
-    throw new Error('云存储和代理地址必须使用 HTTPS，本机调试除外');
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('云存储和代理地址须使用 HTTP 或 HTTPS');
   }
   if (parsed.username || parsed.password) {
     throw new Error('请勿在地址中包含账号密码');
@@ -101,11 +100,11 @@ export async function cloudFetch(
   init: RequestInit = {},
   proxyUrl?: string
 ): Promise<Response> {
-  requireSecureUrl(url);
+  validateHttpUrl(url);
   const { runtime, capacitorPlatform } = detectAppRuntime();
   if (runtime === 'tauri') {
     const { fetch } = await import('@tauri-apps/plugin-http');
-    return fetch(url, { ...init, maxRedirections: 0, connectTimeout: 15000 });
+    return fetch(url, { ...init, connectTimeout: 15000 });
   }
 
   if (runtime === 'capacitor') {
@@ -138,7 +137,6 @@ export async function cloudFetch(
       dataType: 'file',
       responseType: 'text',
       shouldEncodeUrlParams: false,
-      disableRedirects: true,
       connectTimeout: 15000,
       readTimeout: 60000,
     });
@@ -157,7 +155,7 @@ export async function cloudFetch(
 
   const proxy = (proxyUrl ?? DEFAULT_CLOUD_PROXY_URL).trim();
   if (!proxy) throw new Error('请填写自定义代理');
-  requireSecureUrl(proxy);
+  validateHttpUrl(proxy);
   const requestUrl = proxy.includes('{url}')
     ? proxy.replace('{url}', encodeURIComponent(url))
     : `${proxy}${encodeURIComponent(url)}`;

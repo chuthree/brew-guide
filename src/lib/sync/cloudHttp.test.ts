@@ -63,6 +63,22 @@ describe('Android cloud HTTP file transport', () => {
     });
   });
 
+  it('accepts an HTTP LAN endpoint', async () => {
+    mocks.requestFile.mockResolvedValue({ status: 204, headers: {} });
+    await cloudFetch('http://192.168.1.10:9000/backup');
+    expect(mocks.requestFile).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'http://192.168.1.10:9000/backup' })
+    );
+  });
+
+  it.each(['not a URL', 'ftp://nas/data', 'http://user:pass@nas/data'])(
+    'rejects invalid endpoints before transport: %s',
+    async url => {
+      await expect(cloudFetch(url)).rejects.toThrow();
+      expect(mocks.requestFile).not.toHaveBeenCalled();
+    }
+  );
+
   it('transfers large Unicode and binary bodies exactly through bounded chunks', async () => {
     const text = '咖啡🌱'.repeat(300000);
     const bytes = new TextEncoder().encode(text);

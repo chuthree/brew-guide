@@ -35,8 +35,6 @@ public class BrewGuideSyncHttpPlugin extends Plugin {
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             .callTimeout(90, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
             .retryOnConnectionFailure(false)
             .build();
       } catch (RuntimeException | LinkageError | AssertionError error) {
