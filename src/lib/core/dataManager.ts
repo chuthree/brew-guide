@@ -34,7 +34,6 @@ import {
 } from '@/lib/data/repositories';
 import { resolveStorageBackend } from '@/lib/data/runtime';
 import {
-  defaultSettings,
   getSettingsStore,
   normalizeImportedSettings,
   useSettingsStore,
@@ -73,7 +72,7 @@ interface ImportData {
 }
 
 interface ExportAllDataOptions {
-  /** 跨设备备份排除设备设置；普通导出也不包含同步连接配置。 */
+  /** 跨设备同步时排除设备设置和同步连接配置。 */
   excludeDeviceSettings?: boolean;
   pretty?: boolean;
   collectDiagnostics?: boolean;
@@ -406,28 +405,29 @@ export const DataManager = {
   ): Promise<{
     success: boolean;
     message: string;
-    overwriteStop?: 'blocked' | 'cancelled';
+    overwriteStop?: 'busy' | 'cancelled';
   }> {
     let committed = false;
     try {
-      let localBeforeImport: Record<string, unknown> | undefined;
       if (options.confirmOverwrite) {
-        const { assessOverwrite, confirmOverwrite } =
-          await import('@/lib/data/overwriteBackup');
-        const snapshot = await this.exportAllData({
-          strict: true,
-          readPersistedSettings: true,
-        });
-        const { data }: ExportData = JSON.parse(snapshot);
-        localBeforeImport = data;
-        const assessment = await assessOverwrite(
-          data,
-          jsonString,
-          CUSTOM_PRESETS_KEYS,
-          { ...normalizeImportedSettings(defaultSettings) }
-        );
-        if (assessment.requiresConfirmation) {
-          const confirm = () => confirmOverwrite(assessment.older);
+        const counts = await Promise.all([
+          coffeeBeanRepository.count(),
+          brewingNoteRepository.count(),
+          customEquipmentRepository.count(),
+          grinderRepository.count(),
+          customMethodRepository.count(),
+        ]);
+        const localSettings =
+          (await appSettingsRepository.get()) ?? getSettingsStore().settings;
+        if (
+          counts.some(count => count > 0) ||
+          localSettings.roasterConfigs?.length ||
+          CUSTOM_PRESETS_KEYS.some(
+            key => readCustomPresets(key, localSettings).length > 0
+          )
+        ) {
+          const { confirmOverwrite: confirm } =
+            await import('@/lib/data/overwriteBackup');
           const confirmed = await (options.withOverwriteConfirmation
             ? options.withOverwriteConfirmation(confirm)
             : confirm());
@@ -755,29 +755,16 @@ export const DataManager = {
             })(),
           };
         }
-        if (localBeforeImport) {
-          const { syncDataEqual } = await import('@/lib/sync/mergeData');
-          const latest = await this.exportAllData({
-            strict: true,
-            readPersistedSettings: true,
-          });
-          if (!syncDataEqual(JSON.parse(latest).data, localBeforeImport))
-            throw new OverwriteStop('确认期间本机数据已变化，请重新检查备份');
+        if (options.confirmOverwrite) {
           const { getSyncStatusStore } =
             await import('@/lib/stores/syncStatusStore');
-          const assertIdle = () => {
-            const state = getSyncStatusStore();
-            if (
-              state.isInitialSyncing ||
-              state.supabaseSyncProgress.active ||
-              (!options.preserveDeviceSettings && state.manualSyncInProgress)
-            )
-              throw new OverwriteStop('同步正在进行，请稍后重试');
-          };
-          assertIdle();
-          if (await offlineQueueRepository.count())
-            throw new OverwriteStop('还有待同步的本机变更，请先完成同步');
-          assertIdle();
+          const state = getSyncStatusStore();
+          if (
+            state.isInitialSyncing ||
+            state.supabaseSyncProgress.active ||
+            (!options.preserveDeviceSettings && state.manualSyncInProgress)
+          )
+            throw new OverwriteStop('同步正在进行，请稍后重试', 'busy');
         }
         await dataImportPersistence.importData(plan);
         committed = true;

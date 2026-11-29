@@ -114,6 +114,24 @@ describe('safe cloud sync', () => {
       expect(metadata.saveLocalMetadata).not.toHaveBeenCalled();
     }
   );
+  it('reports an active sync without recording a completed download', async () => {
+    const { manager, client } = setup();
+    manager.enableManualDownload();
+    client.downloadFile.mockResolvedValue(document('old'));
+    mocks.importAllData.mockResolvedValueOnce({
+      success: false,
+      message: '同步正在进行，请稍后重试',
+      overwriteStop: 'busy',
+    });
+    await expect(
+      manager.sync({ preferredDirection: 'download' })
+    ).resolves.toMatchObject({
+      success: false,
+      overwriteStop: 'busy',
+      downloadedFiles: 0,
+    });
+    expect(mocks.set).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.retainScreenWakeLock.mockReturnValue(vi.fn());

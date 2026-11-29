@@ -9,7 +9,7 @@ export interface ISyncOptions {
 }
 
 export interface ISyncResult {
-  readonly overwriteStop?: 'blocked' | 'cancelled';
+  readonly overwriteStop?: 'busy' | 'cancelled';
   readonly success: boolean;
   readonly message: string;
   readonly uploadedCount: number;

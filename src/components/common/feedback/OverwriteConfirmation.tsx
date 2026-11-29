@@ -14,11 +14,7 @@ export default function OverwriteConfirmation() {
       confirmText="确认覆盖"
       onConfirm={pending.confirm}
       onClose={pending.cancel}
-      message={
-        pending.older
-          ? '这份备份比本机数据旧，不建议覆盖。本机较新的记录可能丢失。'
-          : '恢复会覆盖本机对应的数据，备份中没有的记录可能被移除。'
-      }
+      message="恢复会覆盖本机对应的数据，备份中没有的记录可能被移除。"
     />
   );
 }

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
       textZoomLevel: 110,
     },
     importedSettings: vi.fn(),
+    countBeans: vi.fn(async () => 0),
     syncActive: false,
     normalizeCoffeeBeans: vi.fn((beans: unknown[]) => beans),
     replaceCoffeeBeansWithSplitImages: vi.fn(
@@ -157,17 +158,20 @@ vi.mock('@/lib/data/repositories', () => ({
     clear: mocks.clearAppSettings,
     save: vi.fn(() => Promise.resolve()),
   },
-  brewingNoteRepository: {},
-  coffeeBeanRepository: {},
+  brewingNoteRepository: { count: async () => 0 },
+  coffeeBeanRepository: { count: mocks.countBeans },
   customEquipmentRepository: {
+    count: async () => 0,
     list: async () => [],
     clear: mocks.clearCustomEquipments,
   },
   customMethodRepository: {
+    count: async () => 0,
     list: async () => [],
     clear: mocks.clearCustomMethods,
   },
   grinderRepository: {
+    count: async () => 0,
     list: async () => [],
     clear: mocks.clearGrinders,
     replaceAll: mocks.replaceGrinders,
@@ -177,7 +181,6 @@ vi.mock('@/lib/data/repositories', () => ({
   },
   offlineQueueRepository: {
     clear: vi.fn(() => Promise.resolve()),
-    count: async () => 0,
   },
   imageSourcePayloadValidator: {
     validateCoffeeBeans: mocks.validateCoffeeBeans,
@@ -210,158 +213,45 @@ vi.mock('@/lib/app/crashDiagnostics', () => ({
 }));
 
 import { DataManager } from './dataManager';
-import {
-  assessOverwrite,
-  useOverwriteConfirmation,
-} from '@/lib/data/overwriteBackup';
-import { exportDataAsJsonFile } from '@/lib/utils/dataExportUtils';
-
-vi.mock('@/lib/utils/dataExportUtils', () => ({
-  exportDataAsJsonFile: vi.fn(),
-}));
+import { useOverwriteConfirmation } from '@/lib/data/overwriteBackup';
 
 describe('覆盖导入', () => {
-  it.each([Date.UTC(2099, 0, 1), 'unknown'])(
-    'falls back to neutral for contradictory incoming record time %s',
-    async updatedAt => {
-      const current = {
-        coffeeBeans: [{ id: 'a', timestamp: Date.UTC(2025, 2, 1) }],
-        brewingNotes: [],
-        grinders: [],
-        customEquipments: [],
-      };
-      const json = JSON.stringify({
-        exportDate: '2025-01-01T00:00:00Z',
-        data: { coffeeBeans: [{ id: 'a', updatedAt }] },
+  it.each(['fresh', 'cancel', 'busy', 'confirm'])('%s', async scenario => {
+    vi.clearAllMocks();
+    mocks.countBeans.mockResolvedValueOnce(scenario === 'fresh' ? 0 : 1);
+    mocks.syncActive = scenario === 'busy';
+    const snapshot = vi.spyOn(DataManager, 'exportAllData');
+    try {
+      const result = DataManager.importAllData('{"data":{"coffeeBeans":[]}}', {
+        confirmOverwrite: true,
       });
-      expect((await assessOverwrite(current, json, [], {})).older).toBe(false);
-    }
-  );
-  it.each([
-    ['2025-01-01T00:00:00.000Z', 'affected', true],
-    ['2025-01-01T08:00:00+08:00', 'affected', true],
-    [undefined, 'affected', false],
-    ['2025-02-30T00:00:00Z', 'affected', false],
-    ['2025-01-01', 'affected', false],
-    ['2025-01-01T00:00:00Z', 'unaffected', false],
-    ['2025-01-01T00:00:00Z', 'contradictory', false],
-  ] as const)(
-    'compares embedded export time %s only to affected records (%s)',
-    async (exportDate, kind, expected) => {
-      const row = { id: 'a', name: '本机豆', timestamp: Date.UTC(2025, 2, 1) };
-      const current = {
-        coffeeBeans: [row],
-        brewingNotes: [],
-        customEquipments: [],
-        grinders: [],
-      };
-      const data = {
-        coffeeBeans: [
-          kind === 'unaffected'
-            ? row
-            : {
-                id: 'a',
-                name: '备份豆',
-                timestamp:
-                  kind === 'contradictory'
-                    ? Date.UTC(2025, 1, 1)
-                    : Date.UTC(2024, 11, 1),
-              },
-        ],
-      };
-      const json = JSON.stringify({ exportDate, data });
-      for (const input of [json, new Blob([json])]) {
-        expect((await assessOverwrite(current, input, [], {})).older).toBe(
-          expected
+      if (scenario !== 'fresh') {
+        await vi.waitFor(() =>
+          expect(useOverwriteConfirmation.getState().pending).toBeTruthy()
         );
+        const pending = useOverwriteConfirmation.getState().pending!;
+        if (scenario === 'cancel') pending.cancel();
+        else pending.confirm();
       }
+      const outcome = await result;
+      const success = scenario === 'fresh' || scenario === 'confirm';
+      expect(outcome.success).toBe(success);
+      expect(outcome.overwriteStop).toBe(
+        scenario === 'cancel'
+          ? 'cancelled'
+          : scenario === 'busy'
+            ? 'busy'
+            : undefined
+      );
+      expect(mocks.replaceCoffeeBeansWithSplitImages).toHaveBeenCalledTimes(
+        success ? 1 : 0
+      );
+      expect(snapshot).not.toHaveBeenCalled();
+    } finally {
+      mocks.syncActive = false;
+      snapshot.mockRestore();
     }
-  );
-  it.each([
-    ['自定义方案', { customMethodsByEquipment: {} }],
-    [
-      '磨豆机',
-      { brewGuideSettings: { state: { settings: { grinders: [] } } } },
-    ],
-    ['自定义预设', { customPresets: { unknown: ['忽略'] } }],
-  ] as const)('阻止旧备份清空%s', async (label, data) => {
-    const current = {
-      coffeeBeans: [],
-      brewingNotes: [],
-      customEquipments: [],
-      grinders: [{ id: 'g', name: '合成磨豆机' }],
-      customMethodsByEquipment: { cup: [{ id: 'm' }] },
-      customPresets: { origins: ['测试产地'] },
-    };
-    await expect(
-      assessOverwrite(
-        current,
-        new Blob([JSON.stringify({ data })]),
-        ['origins'],
-        {}
-      )
-    ).rejects.toMatchObject({
-      reason: 'blocked',
-      message: expect.stringContaining(label),
-    });
   });
-  const local = JSON.stringify({
-    data: {
-      coffeeBeans: [
-        { id: 'a', name: '新豆' },
-        { id: 'b', name: '保留' },
-      ],
-      brewingNotes: [],
-      customEquipments: [],
-      grinders: [],
-    },
-  });
-  const older = JSON.stringify({
-    data: { coffeeBeans: [{ id: 'a', name: '旧豆' }] },
-  });
-
-  it.each(['empty', 'cancel', 'changed', 'sync active', 'confirmed'])(
-    '%s',
-    async scenario => {
-      vi.clearAllMocks();
-      const snapshot = vi
-        .spyOn(DataManager, 'exportAllData')
-        .mockResolvedValue(local);
-      mocks.syncActive = scenario === 'sync active';
-      try {
-        const withOverwriteConfirmation = vi.fn(
-          (confirm: () => Promise<boolean>) => confirm()
-        );
-        const result = DataManager.importAllData(
-          scenario === 'empty' ? '{"data":{"coffeeBeans":[]}}' : older,
-          { confirmOverwrite: true, withOverwriteConfirmation }
-        );
-        if (scenario !== 'empty') {
-          await vi.waitFor(() =>
-            expect(useOverwriteConfirmation.getState().pending?.older).toBe(
-              false
-            )
-          );
-          if (scenario === 'changed') snapshot.mockResolvedValue(older);
-          const pending = useOverwriteConfirmation.getState().pending!;
-          if (scenario === 'cancel') pending.cancel();
-          else pending.confirm();
-        }
-        const outcome = await result;
-        expect(withOverwriteConfirmation).toHaveBeenCalledTimes(
-          scenario === 'empty' ? 0 : 1
-        );
-        expect(outcome.success).toBe(scenario === 'confirmed');
-        expect(mocks.replaceCoffeeBeansWithSplitImages).toHaveBeenCalledTimes(
-          scenario === 'confirmed' ? 1 : 0
-        );
-        expect(exportDataAsJsonFile).not.toHaveBeenCalled();
-      } finally {
-        snapshot.mockRestore();
-        mocks.syncActive = false;
-      }
-    }
-  );
 });
 
 describe('DataManager.exportAllData upgrade snapshot', () => {
