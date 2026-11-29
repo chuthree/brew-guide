@@ -412,17 +412,18 @@ export const DataManager = {
   }> {
     let committed = false;
     try {
-      let recovery: string | undefined;
-      let requiresConfirmation = false;
+      let localBeforeImport: Record<string, unknown> | undefined;
       if (options.confirmOverwrite) {
-        const { assessOverwrite, confirmAndExportBackup } =
+        const { assessOverwrite, confirmOverwrite } =
           await import('@/lib/data/overwriteBackup');
-        recovery = await this.exportAllData({
+        const snapshot = await this.exportAllData({
           strict: true,
           readPersistedSettings: true,
         });
+        const { data }: ExportData = JSON.parse(snapshot);
+        localBeforeImport = data;
         const assessment = await assessOverwrite(
-          JSON.parse(recovery).data,
+          data,
           jsonString,
           CUSTOM_PRESETS_KEYS,
           {
@@ -431,13 +432,8 @@ export const DataManager = {
             ),
           }
         );
-        requiresConfirmation = assessment.requiresConfirmation;
-        if (requiresConfirmation) {
-          const confirm = confirmAndExportBackup.bind(
-            null,
-            assessment.older,
-            recovery
-          );
+        if (assessment.requiresConfirmation) {
+          const confirm = () => confirmOverwrite(assessment.older);
           const confirmed = await (options.withOverwriteConfirmation
             ? options.withOverwriteConfirmation(confirm)
             : confirm());
@@ -766,15 +762,13 @@ export const DataManager = {
             })(),
           };
         }
-        if (recovery) {
+        if (localBeforeImport) {
           const { syncDataEqual } = await import('@/lib/sync/mergeData');
           const latest = await this.exportAllData({
             strict: true,
             readPersistedSettings: true,
           });
-          if (
-            !syncDataEqual(JSON.parse(latest).data, JSON.parse(recovery).data)
-          )
+          if (!syncDataEqual(JSON.parse(latest).data, localBeforeImport))
             throw new OverwriteStop('确认期间本机数据已变化，请重新检查备份');
           const { getSyncStatusStore } =
             await import('@/lib/stores/syncStatusStore');
@@ -790,14 +784,6 @@ export const DataManager = {
           assertIdle();
           if (await offlineQueueRepository.count())
             throw new OverwriteStop('还有待同步的本机变更，请先完成同步');
-          // A browser download/share cannot attest that the OS saved the file.
-          // Verify a second, device-local copy before replacing any records.
-          if (requiresConfirmation) {
-            const recoveryKey = 'data-import-recovery-v1';
-            await legacySettingsRepository.set(recoveryKey, recovery);
-            if ((await legacySettingsRepository.get(recoveryKey)) !== recovery)
-              throw new Error('无法验证覆盖前备份，已停止导入');
-          }
           assertIdle();
         }
         await dataImportPersistence.importData(plan);

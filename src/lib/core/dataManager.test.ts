@@ -11,8 +11,6 @@ const mocks = vi.hoisted(() => {
 
   return {
     storageSet,
-    recoveryGet: vi.fn(),
-    recoverySet: vi.fn(),
     syncActive: false,
     normalizeCoffeeBeans: vi.fn((beans: unknown[]) => beans),
     replaceCoffeeBeansWithSplitImages: vi.fn(
@@ -157,8 +155,6 @@ vi.mock('@/lib/data/repositories', () => ({
     replaceAll: mocks.replaceGrinders,
   },
   legacySettingsRepository: {
-    get: mocks.recoveryGet,
-    set: mocks.recoverySet,
     clear: mocks.clearLegacySettings,
   },
   offlineQueueRepository: {
@@ -306,63 +302,48 @@ describe('覆盖导入', () => {
     data: { coffeeBeans: [{ id: 'a', name: '旧豆' }] },
   });
 
-  it.each([
-    'empty',
-    'cancel',
-    'changed',
-    'backup failed',
-    'sync active',
-    'confirmed',
-  ])('%s', async scenario => {
-    vi.clearAllMocks();
-    const snapshot = vi
-      .spyOn(DataManager, 'exportAllData')
-      .mockResolvedValue(local);
-    mocks.syncActive = scenario === 'sync active';
-    mocks.recoveryGet.mockResolvedValue(
-      scenario === 'backup failed' ? undefined : local
-    );
-    vi.mocked(exportDataAsJsonFile).mockResolvedValue({
-      mode: 'web-download',
-      fileName: 'test.json',
-    });
-    try {
-      const withOverwriteConfirmation = vi.fn(
-        (confirm: () => Promise<boolean>) => confirm()
-      );
-      const result = DataManager.importAllData(
-        scenario === 'empty' ? '{"data":{"coffeeBeans":[]}}' : older,
-        { confirmOverwrite: true, withOverwriteConfirmation }
-      );
-      if (scenario !== 'empty') {
-        await vi.waitFor(() =>
-          expect(useOverwriteConfirmation.getState().pending?.older).toBe(false)
+  it.each(['empty', 'cancel', 'changed', 'sync active', 'confirmed'])(
+    '%s',
+    async scenario => {
+      vi.clearAllMocks();
+      const snapshot = vi
+        .spyOn(DataManager, 'exportAllData')
+        .mockResolvedValue(local);
+      mocks.syncActive = scenario === 'sync active';
+      try {
+        const withOverwriteConfirmation = vi.fn(
+          (confirm: () => Promise<boolean>) => confirm()
         );
-        if (scenario === 'changed') snapshot.mockResolvedValue(older);
-        const pending = useOverwriteConfirmation.getState().pending!;
-        if (scenario === 'cancel') pending.cancel();
-        else pending.confirm();
-      }
-      const outcome = await result;
-      expect(withOverwriteConfirmation).toHaveBeenCalledTimes(
-        scenario === 'empty' ? 0 : 1
-      );
-      expect(outcome.success).toBe(scenario === 'confirmed');
-      expect(mocks.replaceCoffeeBeansWithSplitImages).toHaveBeenCalledTimes(
-        scenario === 'confirmed' ? 1 : 0
-      );
-      if (scenario === 'cancel' || scenario === 'empty')
+        const result = DataManager.importAllData(
+          scenario === 'empty' ? '{"data":{"coffeeBeans":[]}}' : older,
+          { confirmOverwrite: true, withOverwriteConfirmation }
+        );
+        if (scenario !== 'empty') {
+          await vi.waitFor(() =>
+            expect(useOverwriteConfirmation.getState().pending?.older).toBe(
+              false
+            )
+          );
+          if (scenario === 'changed') snapshot.mockResolvedValue(older);
+          const pending = useOverwriteConfirmation.getState().pending!;
+          if (scenario === 'cancel') pending.cancel();
+          else pending.confirm();
+        }
+        const outcome = await result;
+        expect(withOverwriteConfirmation).toHaveBeenCalledTimes(
+          scenario === 'empty' ? 0 : 1
+        );
+        expect(outcome.success).toBe(scenario === 'confirmed');
+        expect(mocks.replaceCoffeeBeansWithSplitImages).toHaveBeenCalledTimes(
+          scenario === 'confirmed' ? 1 : 0
+        );
         expect(exportDataAsJsonFile).not.toHaveBeenCalled();
-      if (scenario === 'confirmed')
-        expect(mocks.recoverySet).toHaveBeenCalledWith(
-          'data-import-recovery-v1',
-          local
-        );
-    } finally {
-      snapshot.mockRestore();
-      mocks.syncActive = false;
+      } finally {
+        snapshot.mockRestore();
+        mocks.syncActive = false;
+      }
     }
-  });
+  );
 });
 
 describe('DataManager.exportAllData upgrade snapshot', () => {

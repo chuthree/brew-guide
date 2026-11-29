@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { readBackupStream } from './backupStream';
 import { syncDataEqual } from '@/lib/sync/mergeData';
-import { exportDataAsJsonFile } from '@/lib/utils/dataExportUtils';
 import { OverwriteStop } from './overwriteStop';
 
 const collections = {
@@ -204,39 +203,22 @@ export const useOverwriteConfirmation = create<{
   pending: Confirmation | null;
 }>(() => ({ pending: null }));
 
-export function confirmAndExportBackup(
-  older: boolean,
-  snapshot: string
-): Promise<boolean> {
+export function confirmOverwrite(older: boolean): Promise<boolean> {
   if (useOverwriteConfirmation.getState().pending)
     throw new Error('已有覆盖操作等待确认');
-  return new Promise((resolve, reject) => {
+  return new Promise(resolve => {
     let answered = false;
-    const close = () => {
+    const answer = (confirmed: boolean) => {
+      if (answered) return;
       answered = true;
       useOverwriteConfirmation.setState({ pending: null });
+      resolve(confirmed);
     };
     useOverwriteConfirmation.setState({
       pending: {
         older,
-        cancel() {
-          if (!answered) {
-            close();
-            resolve(false);
-          }
-        },
-        confirm() {
-          if (answered) return;
-          close();
-          // Invoke the platform saver within the confirmation click on iOS.
-          void exportDataAsJsonFile(snapshot, { returnIncompleteResult: true })
-            .then(result => {
-              if (result.mode === 'activation-required')
-                throw new Error('保存备份需要用户操作，请重试');
-              resolve(result.mode !== 'cancelled');
-            })
-            .catch(reject);
-        },
+        cancel: () => answer(false),
+        confirm: () => answer(true),
       },
     });
   });

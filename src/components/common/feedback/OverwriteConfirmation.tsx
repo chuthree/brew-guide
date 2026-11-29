@@ -11,7 +11,7 @@ export default function OverwriteConfirmation() {
       isOpen
       isDanger
       title="覆盖本机数据？"
-      confirmText={pending.older ? '仍要覆盖' : '覆盖本机数据'}
+      confirmText="确认覆盖"
       onConfirm={pending.confirm}
       onClose={pending.cancel}
       message={
