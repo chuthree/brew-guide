@@ -217,6 +217,9 @@ fn image_request(root: &Path, request: ImageRequest) -> Result<Value, String> {
                 .file_name()
                 .into_string()
                 .map_err(|_| "Invalid image filename")?;
+            if key == ".DS_Store" {
+                continue;
+            }
             validate_key(&key)?;
             keys.push(key);
         }
