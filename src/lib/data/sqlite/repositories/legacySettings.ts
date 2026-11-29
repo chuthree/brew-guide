@@ -25,7 +25,13 @@ async function getLegacySetting(
   return decodeLegacySetting(row as unknown as LegacySettingsRow).value;
 }
 
-async function getSyncBaseline(
+function usesChunkedValue(key: string): boolean {
+  return (
+    key === 'data-import-recovery-v1' || key.startsWith('cloud-sync-base-v1:')
+  );
+}
+
+async function getChunkedSetting(
   executor: SqliteExecutor,
   key: string
 ): Promise<string | undefined> {
@@ -48,7 +54,7 @@ async function setLegacySetting(
   );
 }
 
-async function setLargeSyncBaseline(
+async function setChunkedSetting(
   executor: SqliteExecutor,
   key: string,
   value: string
@@ -93,13 +99,12 @@ export function createSqliteLegacySettingsRepository(
 ): LegacySettingsRepository {
   return {
     get: key =>
-      key.startsWith('cloud-sync-base-v1:')
-        ? driver.transaction(tx => getSyncBaseline(tx, key))
+      usesChunkedValue(key)
+        ? driver.transaction(tx => getChunkedSetting(tx, key))
         : getLegacySetting(driver, key),
     set: (key, value) =>
-      key.startsWith('cloud-sync-base-v1:') &&
-      value.length > BASELINE_CHUNK_SIZE
-        ? driver.transaction(tx => setLargeSyncBaseline(tx, key, value))
+      usesChunkedValue(key) && value.length > BASELINE_CHUNK_SIZE
+        ? driver.transaction(tx => setChunkedSetting(tx, key, value))
         : setLegacySetting(driver, key, value),
     delete: key => deleteLegacySetting(driver, key),
     count: () => countTable(driver, 'legacy_settings'),
