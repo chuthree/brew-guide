@@ -8,8 +8,7 @@ const LOCAL_SYNC_SETTINGS = [
   'supabaseBackupProvider',
 ] as const;
 
-/** 连接配置只保存在本机，导出时不携带账号、密码和代理密钥。 */
-export function omitSyncConnectionSettings<T extends Partial<AppSettings>>(
+function omitSyncConnectionSettings<T extends Partial<AppSettings>>(
   settings: T
 ): T {
   const shared = { ...settings };
@@ -17,7 +16,7 @@ export function omitSyncConnectionSettings<T extends Partial<AppSettings>>(
   return shared;
 }
 
-export function preserveSyncConnectionSettings<T extends Partial<AppSettings>>(
+function preserveSyncConnectionSettings<T extends Partial<AppSettings>>(
   incoming: T,
   local: Partial<AppSettings>
 ): T {

@@ -11,6 +11,15 @@ const mocks = vi.hoisted(() => {
 
   return {
     storageSet,
+    settings: {
+      activeSyncType: 's3',
+      s3Sync: { bucket: 'local' },
+      webdavSync: { url: 'local' },
+      supabaseSync: { enabled: true },
+      supabaseBackupProvider: 's3',
+      textZoomLevel: 110,
+    },
+    importedSettings: vi.fn(),
     syncActive: false,
     normalizeCoffeeBeans: vi.fn((beans: unknown[]) => beans),
     replaceCoffeeBeansWithSplitImages: vi.fn(
@@ -53,9 +62,10 @@ vi.mock('@/lib/core/storage', () => ({
 }));
 
 vi.mock('@/lib/stores/settingsStore', () => ({
+  useSettingsStore: { setState: vi.fn() },
   getRoasterConfigsSync: vi.fn(() => []),
   getSettingsStore: vi.fn(() => ({
-    settings: {},
+    settings: mocks.settings,
     loadSettings: vi.fn(() => Promise.resolve()),
     importSettings: vi.fn(() => Promise.resolve()),
     updateRoasterConfig: vi.fn(() => Promise.resolve()),
@@ -130,6 +140,7 @@ vi.mock('@/lib/data/repositories', () => ({
     importData: async (
       plan: import('@/lib/data/importData').DataImportPlan
     ) => {
+      if (plan.settings) mocks.importedSettings(plan.settings);
       if (plan.coffeeBeans)
         await mocks.replaceCoffeeBeansWithSplitImages(plan.coffeeBeans, {
           allowDestructiveReplace: true,
@@ -148,9 +159,16 @@ vi.mock('@/lib/data/repositories', () => ({
   },
   brewingNoteRepository: {},
   coffeeBeanRepository: {},
-  customEquipmentRepository: { clear: mocks.clearCustomEquipments },
-  customMethodRepository: { clear: mocks.clearCustomMethods },
+  customEquipmentRepository: {
+    list: async () => [],
+    clear: mocks.clearCustomEquipments,
+  },
+  customMethodRepository: {
+    list: async () => [],
+    clear: mocks.clearCustomMethods,
+  },
   grinderRepository: {
+    list: async () => [],
     clear: mocks.clearGrinders,
     replaceAll: mocks.replaceGrinders,
   },
@@ -443,6 +461,35 @@ describe('DataManager.exportAllData upgrade snapshot', () => {
 describe('DataManager.importAllData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('round-trips settings locally and isolates connection and device settings during sync', async () => {
+    const local = JSON.parse(await DataManager.exportAllData());
+    expect(local.data.brewGuideSettings).toEqual(mocks.settings);
+    const shared = JSON.parse(
+      await DataManager.exportAllData({ excludeDeviceSettings: true })
+    );
+    expect(shared.data.brewGuideSettings).toEqual({});
+    const incoming = {
+      ...mocks.settings,
+      s3Sync: { bucket: 'backup' },
+      textZoomLevel: 90,
+    };
+    const backup = JSON.stringify({ data: { brewGuideSettings: incoming } });
+    expect((await DataManager.importAllData(backup)).success).toBe(true);
+    expect(mocks.importedSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining(incoming)
+    );
+    expect(
+      (
+        await DataManager.importAllData(backup, {
+          preserveDeviceSettings: true,
+        })
+      ).success
+    ).toBe(true);
+    expect(mocks.importedSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining(mocks.settings)
+    );
   });
 
   it('imports notes and beans through explicit IndexedDB replacement flows', async () => {

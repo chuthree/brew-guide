@@ -10,10 +10,6 @@ import {
  */
 
 import { useSettingsStore } from '@/lib/stores/settingsStore';
-import {
-  omitSyncConnectionSettings,
-  preserveSyncConnectionSettings,
-} from '@/lib/settings/deviceSettings';
 import { useCoffeeBeanStore } from '@/lib/stores/coffeeBeanStore';
 import { useBrewingNoteStore } from '@/lib/stores/brewingNoteStore';
 import { useCustomEquipmentStore } from '@/lib/stores/customEquipmentStore';
@@ -164,7 +160,7 @@ export async function exportAllData(): Promise<{
   await initializeDataLayer();
 
   return {
-    settings: omitSyncConnectionSettings(useSettingsStore.getState().settings),
+    settings: useSettingsStore.getState().settings,
     coffeeBeans: await coffeeBeanImageRepository.exportAll(),
     brewingNotes: await brewingNoteImageRepository.exportAll(),
     customEquipments: useCustomEquipmentStore.getState().equipments,
@@ -196,10 +192,7 @@ async function importAllDataInMutation(data: {
     tasks.push(
       callStoreActionInMutation(
         useSettingsStore.getState().importSettings,
-        preserveSyncConnectionSettings(
-          data.settings,
-          useSettingsStore.getState().settings
-        )
+        data.settings
       )
     );
   }

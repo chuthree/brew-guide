@@ -45,8 +45,6 @@ import { markExpectedCoreDataMutation } from '@/lib/app/dataIntegrity';
 import {
   omitDeviceSettings,
   preserveDeviceSettings,
-  omitSyncConnectionSettings,
-  preserveSyncConnectionSettings,
 } from '@/lib/settings/deviceSettings';
 
 // 检查是否在浏览器环境中
@@ -213,7 +211,7 @@ export const DataManager = {
         if (key === 'brewGuideSettings') {
           exportData.data[key] = options.excludeDeviceSettings
             ? omitDeviceSettings(settings)
-            : omitSyncConnectionSettings(settings);
+            : settings;
           continue;
         }
 
@@ -426,11 +424,7 @@ export const DataManager = {
           data,
           jsonString,
           CUSTOM_PRESETS_KEYS,
-          {
-            ...omitSyncConnectionSettings(
-              normalizeImportedSettings(defaultSettings)
-            ),
-          }
+          { ...normalizeImportedSettings(defaultSettings) }
         );
         if (assessment.requiresConfirmation) {
           const confirm = () => confirmOverwrite(assessment.older);
@@ -569,7 +563,6 @@ export const DataManager = {
           let settings = { ...incoming } as Partial<_SettingsOptions>;
           if (options.preserveDeviceSettings)
             settings = preserveDeviceSettings(settings, currentSettings);
-          settings = preserveSyncConnectionSettings(settings, currentSettings);
           if (
             Array.isArray(data.customFlavorDimensions) &&
             !settings.flavorDimensions?.length

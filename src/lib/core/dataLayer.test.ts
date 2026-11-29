@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     runtime: 'web',
     backend: 'dexie',
   })),
+  settings: { activeSyncType: 's3', s3Sync: { bucket: 'backup' } },
   load: vi.fn(async () => undefined),
   migrate: vi.fn(async (): Promise<void> => undefined),
   initializeEquipment: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock('@/lib/data/storeMutationBoundary', () => ({
 }));
 vi.mock('@/lib/stores/settingsStore', () => ({
   useSettingsStore: {
-    getState: () => ({ loadSettings: mocks.load, settings: {} }),
+    getState: () => ({ loadSettings: mocks.load, settings: mocks.settings }),
   },
 }));
 vi.mock('@/lib/stores/coffeeBeanStore', () => ({
@@ -123,7 +124,7 @@ it('waits for the active initialization before exporting data', async () => {
   expect(mocks.exportBeans).not.toHaveBeenCalled();
   release();
   await startup;
-  await exported;
+  expect((await exported).settings).toEqual(mocks.settings);
   expect(mocks.exportBeans).toHaveBeenCalledOnce();
   expect(mocks.runtime).toHaveBeenCalledOnce();
 });
