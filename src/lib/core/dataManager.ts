@@ -34,6 +34,7 @@ import {
 } from '@/lib/data/repositories';
 import { resolveStorageBackend } from '@/lib/data/runtime';
 import {
+  defaultSettings,
   getSettingsStore,
   normalizeImportedSettings,
   useSettingsStore,
@@ -412,28 +413,41 @@ export const DataManager = {
     let committed = false;
     try {
       let recovery: string | undefined;
+      let requiresConfirmation = false;
       if (options.confirmOverwrite) {
-        const { isOlderOverwrite, confirmAndExportBackup } =
+        const { assessOverwrite, confirmAndExportBackup } =
           await import('@/lib/data/overwriteBackup');
         recovery = await this.exportAllData({
           strict: true,
           readPersistedSettings: true,
         });
-        const older = await isOlderOverwrite(
+        const assessment = await assessOverwrite(
           JSON.parse(recovery).data,
           jsonString,
-          CUSTOM_PRESETS_KEYS
+          CUSTOM_PRESETS_KEYS,
+          {
+            ...omitSyncConnectionSettings(
+              normalizeImportedSettings(defaultSettings)
+            ),
+          }
         );
-        const confirm = confirmAndExportBackup.bind(null, older, recovery);
-        const confirmed = await (options.withOverwriteConfirmation
-          ? options.withOverwriteConfirmation(confirm)
-          : confirm());
-        if (!confirmed)
-          return {
-            success: false,
-            overwriteStop: 'cancelled',
-            message: '已取消覆盖',
-          };
+        requiresConfirmation = assessment.requiresConfirmation;
+        if (requiresConfirmation) {
+          const confirm = confirmAndExportBackup.bind(
+            null,
+            assessment.older,
+            recovery
+          );
+          const confirmed = await (options.withOverwriteConfirmation
+            ? options.withOverwriteConfirmation(confirm)
+            : confirm());
+          if (!confirmed)
+            return {
+              success: false,
+              overwriteStop: 'cancelled',
+              message: '已取消覆盖',
+            };
+        }
       }
       return await withDataMutation(async () => {
         if (options.expectedSyncData) {
@@ -778,10 +792,12 @@ export const DataManager = {
             throw new OverwriteStop('还有待同步的本机变更，请先完成同步');
           // A browser download/share cannot attest that the OS saved the file.
           // Verify a second, device-local copy before replacing any records.
-          const recoveryKey = 'data-import-recovery-v1';
-          await legacySettingsRepository.set(recoveryKey, recovery);
-          if ((await legacySettingsRepository.get(recoveryKey)) !== recovery)
-            throw new Error('无法验证覆盖前备份，已停止导入');
+          if (requiresConfirmation) {
+            const recoveryKey = 'data-import-recovery-v1';
+            await legacySettingsRepository.set(recoveryKey, recovery);
+            if ((await legacySettingsRepository.get(recoveryKey)) !== recovery)
+              throw new Error('无法验证覆盖前备份，已停止导入');
+          }
           assertIdle();
         }
         await dataImportPersistence.importData(plan);

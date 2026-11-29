@@ -60,11 +60,13 @@ function exportTime(value: unknown): number {
   return Number.isFinite(time) && time > 0 && time <= Date.now() ? time : 0;
 }
 
-export async function isOlderOverwrite(
+export async function assessOverwrite(
   local: Record<string, unknown>,
   input: string | Blob,
-  presetKeys: readonly string[]
+  presetKeys: readonly string[],
+  defaultSettings: Record<string, unknown>
 ) {
+  let requiresConfirmation = false;
   let newestAffected = 0;
   let newestIncoming = 0;
   const remaining = new Map<string, Map<string, unknown>>();
@@ -76,8 +78,10 @@ export async function isOlderOverwrite(
   }
   function compare(previous: unknown, incoming: unknown) {
     newestIncoming = Math.max(newestIncoming, incomingTime(incoming));
-    if (!syncDataEqual(previous, incoming))
+    if (previous !== undefined && !syncDataEqual(previous, incoming)) {
+      requiresConfirmation = true;
       newestAffected = Math.max(newestAffected, recordTime(previous));
+    }
   }
   function inspect(key: string, row: Record<string, unknown>) {
     if (typeof row?.id !== 'string') throw new Error('备份记录缺少 ID');
@@ -102,7 +106,8 @@ export async function isOlderOverwrite(
   const raw = data.brewGuideSettings as
     | { state?: { settings?: Record<string, unknown> }; grinders?: unknown }
     | undefined;
-  const legacy = raw?.state?.settings ?? raw;
+  const legacy: Record<string, unknown> | undefined =
+    raw?.state?.settings ?? raw;
   if (!Object.hasOwn(data, 'grinders') && Array.isArray(legacy?.grinders))
     data.grinders = legacy.grinders.filter(
       row => row && typeof row === 'object' && row.id && row.name
@@ -150,10 +155,44 @@ export async function isOlderOverwrite(
     for (const value of after.values())
       newestIncoming = Math.max(newestIncoming, incomingTime(value));
   }
+  if (Object.hasOwn(data, 'brewGuideSettings') && local.brewGuideSettings) {
+    requiresConfirmation ||= Object.entries(local.brewGuideSettings).some(
+      ([key, value]) =>
+        key !== 'customPresets' &&
+        !syncDataEqual(value, defaultSettings[key]) &&
+        !syncDataEqual(value, legacy?.[key])
+    );
+  }
+  if (
+    Object.hasOwn(data, 'backupReminderSettings') &&
+    local.backupReminderSettings
+  ) {
+    const { DEFAULT_BACKUP_REMINDER_SETTINGS } =
+      await import('@/lib/utils/backupReminderUtils');
+    const saved =
+      local.backupReminderSettings as typeof DEFAULT_BACKUP_REMINDER_SETTINGS;
+    // A fresh install already has first-use and next-reminder dates.
+    const defaults = {
+      ...DEFAULT_BACKUP_REMINDER_SETTINGS,
+      firstUseDate: saved.firstUseDate,
+      nextReminderDate: saved.nextReminderDate,
+    };
+    requiresConfirmation ||=
+      !syncDataEqual({ ...defaults, ...saved }, defaults) &&
+      !syncDataEqual(saved, data.backupReminderSettings);
+  }
+  for (const key of ['customMethods', 'equipmentOrder', 'roasterConfigs']) {
+    if (Object.hasOwn(local, key) && Object.hasOwn(data, key))
+      requiresConfirmation ||= !syncDataEqual(local[key], data[key]);
+  }
+  if (Object.hasOwn(data, 'roaster-logos') && local.roasterConfigs)
+    requiresConfirmation = true;
   const exported = exportTime(document?.exportDate);
-  return (
-    exported > 0 && newestIncoming <= exported && exported < newestAffected
-  );
+  return {
+    requiresConfirmation,
+    older:
+      exported > 0 && newestIncoming <= exported && exported < newestAffected,
+  };
 }
 
 interface Confirmation {

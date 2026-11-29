@@ -63,6 +63,7 @@ vi.mock('@/lib/stores/settingsStore', () => ({
     updateRoasterConfig: vi.fn(() => Promise.resolve()),
   })),
   defaultSettings: {},
+  normalizeImportedSettings: (settings: unknown) => settings,
 }));
 
 vi.mock('@/lib/stores/coffeeBeanStore', () => ({
@@ -196,7 +197,7 @@ vi.mock('@/lib/app/crashDiagnostics', () => ({
 
 import { DataManager } from './dataManager';
 import {
-  isOlderOverwrite,
+  assessOverwrite,
   useOverwriteConfirmation,
 } from '@/lib/data/overwriteBackup';
 import { exportDataAsJsonFile } from '@/lib/utils/dataExportUtils';
@@ -219,7 +220,7 @@ describe('覆盖导入', () => {
         exportDate: '2025-01-01T00:00:00Z',
         data: { coffeeBeans: [{ id: 'a', updatedAt }] },
       });
-      expect(await isOlderOverwrite(current, json, [])).toBe(false);
+      expect((await assessOverwrite(current, json, [], {})).older).toBe(false);
     }
   );
   it.each([
@@ -256,7 +257,9 @@ describe('覆盖导入', () => {
       };
       const json = JSON.stringify({ exportDate, data });
       for (const input of [json, new Blob([json])]) {
-        expect(await isOlderOverwrite(current, input, [])).toBe(expected);
+        expect((await assessOverwrite(current, input, [], {})).older).toBe(
+          expected
+        );
       }
     }
   );
@@ -277,9 +280,12 @@ describe('覆盖导入', () => {
       customPresets: { origins: ['测试产地'] },
     };
     await expect(
-      isOlderOverwrite(current, new Blob([JSON.stringify({ data })]), [
-        'origins',
-      ])
+      assessOverwrite(
+        current,
+        new Blob([JSON.stringify({ data })]),
+        ['origins'],
+        {}
+      )
     ).rejects.toMatchObject({
       reason: 'blocked',
       message: expect.stringContaining(label),
