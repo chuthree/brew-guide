@@ -210,9 +210,13 @@ function appendRollbackDiagnostic(
  */
 export function createSqliteDriverCore(
   connection: SqliteConnectionPort,
-  closeConnection: () => Promise<void>
+  closeConnection: () => Promise<void>,
+  withTransactionScope: <T>(work: () => Promise<T>) => Promise<T> = work =>
+    work()
 ): SqliteDriver {
   const mutex = new AsyncMutex();
+  const runTransaction = <T>(work: () => Promise<T>) =>
+    mutex.runExclusive(() => withTransactionScope(work));
   let closed = false;
   let transactionActive = false;
 
@@ -289,7 +293,7 @@ export function createSqliteDriverCore(
       if (transactionActive) {
         throw new SqliteDriverError('nested transaction not supported');
       }
-      return mutex.runExclusive(async () => {
+      return runTransaction(async () => {
         assertOpen();
         if (transactionActive) {
           throw new SqliteDriverError('nested transaction not supported');

@@ -132,7 +132,12 @@ export async function openProviderSqliteDriver(
       run: (sql, params) => command('execute', { sql, params }),
       query: (sql, params) => command('query', { sql, params }),
       beginTransaction: async () => {
-        const result = await command('begin');
+        // The transaction already holds the lease queue through commit/rollback.
+        const result = await providerDatabase.command({
+          database,
+          operation: 'begin',
+          session: currentSession(),
+        });
         if (!result.session)
           throw new Error('Native transaction has no session');
         session = result.session;
@@ -169,6 +174,7 @@ export async function openProviderSqliteDriver(
       await command('close');
       session = undefined;
       onClose();
-    }
+    },
+    serializeLeaseRequest
   );
 }
