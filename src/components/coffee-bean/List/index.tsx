@@ -138,6 +138,7 @@ import {
   useCoffeeBeanImageIds,
   useCoffeeBeanImageIdsState,
 } from '@/lib/hooks/useCoffeeBeanImage';
+import { showErrorReport } from '@/lib/feedback/errorReport';
 
 const CoffeeBeanRanking = _CoffeeBeanRanking;
 const convertToRankingSortOption = _convertToRankingSortOption;
@@ -296,7 +297,6 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
   const {
     handleSaveBean,
     handleDelete: executeDelete,
-    handleSaveRating,
     handleQuickDecrement: baseHandleQuickDecrement,
     handleShare,
   } = useBeanOperations();
@@ -1062,11 +1062,14 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
         setEditingBean(null);
         return true;
       } else {
-        alert('保存失败，请重试');
+        showErrorReport({
+          title: '保存咖啡豆失败',
+          source: 'beans:save',
+          error: result.error,
+        });
       }
     } catch (error) {
-      console.error('保存咖啡豆失败:', error);
-      alert('保存失败，请重试');
+      showErrorReport({ title: '保存咖啡豆失败', source: 'beans:save', error });
     }
     return false;
   };
@@ -1076,29 +1079,14 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
     bean: ExtendedCoffeeBean,
     onRatingSaved?: () => void
   ) => {
-    setSelectedBeanForRating(bean);
+    setSelectedBeanForRating(
+      useCoffeeBeanStore.getState().getBeanById(bean.id) ?? bean
+    );
     setShowRatingModal(true);
 
     // 如果提供了回调函数，存储它
     if (onRatingSaved) {
       setRatingSavedCallback(() => onRatingSaved);
-    }
-  };
-
-  // 处理评分保存
-  const handleRatingSave = async (
-    id: string,
-    ratings: Partial<ExtendedCoffeeBean>
-  ) => {
-    try {
-      const result = await handleSaveRating(id, ratings);
-      if (result.success) {
-        return result.bean;
-      }
-      return null;
-    } catch (error) {
-      alert('保存评分失败，请重试');
-      throw error;
     }
   };
 
@@ -2085,7 +2073,6 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
         showModal={showRatingModal}
         coffeeBean={selectedBeanForRating}
         onClose={() => setShowRatingModal(false)}
-        onSave={handleRatingSave}
         onAfterSave={() => {
           // 强制刷新榜单数据
           loadRatedBeans();

@@ -834,7 +834,7 @@ const AppModals: React.FC<AppModalsProps> = ({
           onSaveNew={handleSaveNewBeanDetail}
           onSaveEdit={async (bean, updates) => {
             try {
-              await updateBeanWithCapacityAdjustmentRecord(bean.id, updates);
+              await updateBeanWithCapacityAdjustmentRecord(bean, updates);
               handleBeanListChange();
               setBeanDetailEditMode(false);
             } catch (error) {

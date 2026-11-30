@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import type { CoffeeBean } from '@/types/app';
+import type { RoasterSettings } from '@/lib/utils/beanVarietyUtils';
 import { prepareCoffeeBeanRoasterFieldsForFormDraft } from '@/lib/utils/coffeeBeanUtils';
 import {
   clearCoffeeBeanFormDraftSession,
@@ -55,91 +56,79 @@ export const useCoffeeBeanDraft = ({
   roasterFieldEnabled,
   roasterSeparator,
 }: UseCoffeeBeanDraftOptions) => {
-  const createTempBean = useCallback(
-    (sourceBean?: CoffeeBean | null): Partial<CoffeeBean> =>
-      prepareCoffeeBeanRoasterFieldsForFormDraft(
-        sourceBean
-          ? {
-              ...sourceBean,
-              blendComponents: sourceBean.blendComponents?.length
-                ? sourceBean.blendComponents
-                : [createBlendComponent()],
-            }
-          : {
-              name: '',
-              beanState: initialBeanState,
-              beanType: 'filter',
-              capacity: '',
-              remaining: '',
-              roastLevel: '',
-              roastDate: '',
-              purchaseDate: '',
-              flavor: [],
-              notes: '',
-              blendComponents: [createBlendComponent()],
-            },
-        {
-          roasterFieldEnabled,
-          separator: roasterSeparator,
-        }
-      ),
-    [initialBeanState, roasterFieldEnabled, roasterSeparator]
-  );
-
-  const initialBean = useMemo(
-    () => createTempBean(isEditMode || isAddMode ? propBean : null),
-    [createTempBean, isAddMode, isEditMode, propBean]
-  );
-  const [tempBean, setTempBean] = useState<Partial<CoffeeBean>>(initialBean);
-  const baselineTempBean = useMemo(
-    () =>
-      createTempBean(isEditMode ? persistedBean : isAddMode ? propBean : null),
-    [createTempBean, isAddMode, isEditMode, persistedBean, propBean]
-  );
+  const target = propBean?.id ?? propBean ?? initialBeanState;
+  const [tempBean, setTempBean] = useState<Partial<CoffeeBean>>({});
+  const [baseline, setBaseline] = useState<{
+    target: typeof target;
+    isEditMode: boolean;
+    original: CoffeeBean | null;
+    draft: Partial<CoffeeBean>;
+    roasterSettings: RoasterSettings;
+  } | null>(null);
   const latestTempBeanRef = useRef(tempBean);
   const latestHasDraftContentRef = useRef(false);
   const shouldAutoPersistDraftRef = useRef(true);
 
-  useLayoutEffect(() => {
-    if (!isFormMode || !isOpen) return;
-
-    shouldAutoPersistDraftRef.current = true;
-    const baseBean = createTempBean(
-      isEditMode ? persistedBean : isAddMode ? propBean : null
+  // The store remains live, but the form owns its snapshot until this session ends.
+  if (!isOpen || !isFormMode) {
+    if (baseline) setBaseline(null);
+  } else if (
+    baseline?.target !== target ||
+    baseline.isEditMode !== isEditMode
+  ) {
+    const sourceBean = isEditMode ? persistedBean : propBean;
+    const settings = { roasterFieldEnabled, separator: roasterSeparator };
+    const draft = prepareCoffeeBeanRoasterFieldsForFormDraft<
+      Partial<CoffeeBean>
+    >(
+      sourceBean
+        ? {
+            ...sourceBean,
+            blendComponents: sourceBean.blendComponents?.length
+              ? sourceBean.blendComponents
+              : [createBlendComponent()],
+          }
+        : {
+            name: '',
+            beanState: initialBeanState,
+            beanType: 'filter',
+            capacity: '',
+            remaining: '',
+            roastLevel: '',
+            roastDate: '',
+            purchaseDate: '',
+            flavor: [],
+            notes: '',
+            blendComponents: [createBlendComponent()],
+          },
+      settings
     );
+    const saved =
+      isAddMode && !propBean ? loadCoffeeBeanFormDraftSession() : null;
+    setBaseline({
+      target,
+      isEditMode,
+      original: sourceBean,
+      draft,
+      roasterSettings: { roasterFieldEnabled, roasterSeparator },
+    });
+    setTempBean(
+      saved
+        ? prepareCoffeeBeanRoasterFieldsForFormDraft(saved.bean, settings)
+        : draft
+    );
+  }
 
-    if (isAddMode) {
-      const savedDraft = propBean ? null : loadCoffeeBeanFormDraftSession();
-      // Reset the editable snapshot when the modal opens or its source bean changes.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTempBean(
-        savedDraft
-          ? prepareCoffeeBeanRoasterFieldsForFormDraft(savedDraft.bean, {
-              roasterFieldEnabled,
-              separator: roasterSeparator,
-            })
-          : baseBean
-      );
-      return;
-    }
-
-    setTempBean(baseBean);
-  }, [
-    createTempBean,
-    isAddMode,
-    isEditMode,
-    isFormMode,
-    isOpen,
-    persistedBean,
-    propBean,
-    roasterFieldEnabled,
-    roasterSeparator,
-  ]);
+  useLayoutEffect(() => {
+    if (baseline) shouldAutoPersistDraftRef.current = true;
+  }, [baseline]);
 
   const hasAddDraftContent = useMemo(
     () =>
-      isAddMode && hasCoffeeBeanFormDraftContent(tempBean, baselineTempBean),
-    [baselineTempBean, isAddMode, tempBean]
+      isAddMode &&
+      !!baseline &&
+      hasCoffeeBeanFormDraftContent(tempBean, baseline.draft),
+    [baseline, isAddMode, tempBean]
   );
 
   useEffect(() => {
@@ -218,6 +207,8 @@ export const useCoffeeBeanDraft = ({
   }, []);
 
   return {
+    originalBean: baseline?.original,
+    draftRoasterSettings: baseline?.roasterSettings,
     tempBean,
     setTempBean,
     hasAddDraftContent,

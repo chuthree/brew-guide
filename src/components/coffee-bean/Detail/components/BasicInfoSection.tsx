@@ -4,7 +4,10 @@ import React, { useRef, useEffect } from 'react';
 import { CoffeeBean } from '@/types/app';
 import { DatePicker } from '@/components/common/ui/DatePicker';
 import { useSettingsStore } from '@/lib/stores/settingsStore';
-import { formatBeanDisplayName } from '@/lib/utils/beanVarietyUtils';
+import {
+  formatBeanDisplayName,
+  type RoasterSettings,
+} from '@/lib/utils/beanVarietyUtils';
 import AutocompleteInput from '@/components/common/forms/AutocompleteInput';
 import {
   autofillBlendComponentsFromName,
@@ -23,6 +26,7 @@ import {
 } from '../utils';
 
 interface BasicInfoSectionProps {
+  roasterSettings: RoasterSettings;
   bean: CoffeeBean | null;
   tempBean: Partial<CoffeeBean>;
   isAddMode: boolean;
@@ -44,6 +48,7 @@ interface BasicInfoSectionProps {
 }
 
 const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
+  roasterSettings,
   bean,
   tempBean,
   isAddMode,
@@ -69,12 +74,7 @@ const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
   >([]);
 
   // 获取烘焙商字段设置
-  const roasterFieldEnabled = useSettingsStore(
-    state => state.settings.roasterFieldEnabled
-  );
-  const roasterSeparator = useSettingsStore(
-    state => state.settings.roasterSeparator
-  );
+  const { roasterFieldEnabled } = roasterSettings;
   const beanFieldConfig = useSettingsStore(
     state => state.settings.beanFieldConfig
   );
@@ -84,10 +84,6 @@ const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
   const enabledBlendComponentFields = getEnabledBeanFieldIds(
     resolveBeanFieldConfig({ beanFieldConfig, showEstateField })
   );
-  const roasterSettings = {
-    roasterFieldEnabled,
-    roasterSeparator,
-  };
   const currentBean = isAddMode ? tempBean : bean;
   const isGreenBeanType = currentBean?.beanState === 'green';
   const merchantLabel = isGreenBeanType ? '生豆商' : '烘焙商';

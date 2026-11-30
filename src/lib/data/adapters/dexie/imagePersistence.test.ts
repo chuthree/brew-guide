@@ -95,6 +95,20 @@ describe('Dexie CoffeeBeanPersistence transactions', () => {
     await database.delete();
   });
 
+  it('keeps a deleted bean and its photos deleted on stale save', async () => {
+    const persistence = createDexieCoffeeBeanPersistence(
+      database as unknown as BrewGuideDB
+    );
+    await expect(
+      persistence.saveWithImages(
+        { ...bean, notes: 'my draft', image: 'my new image' },
+        { expectedRecord: bean, generateThumbnails: false }
+      )
+    ).rejects.toThrow('记录已被其他操作更新');
+    expect(await database.coffeeBeans.get(bean.id)).toBeUndefined();
+    expect(await database.coffeeBeanImages.get(bean.id)).toBeUndefined();
+  });
+
   it('rolls back bean, original, and thumbnail writes when save fails', async () => {
     const oldBean = { ...bean, name: 'Stored bean' };
     const oldImage: CoffeeBeanImageRecord = {

@@ -6,7 +6,6 @@ import { ExtendedCoffeeBean } from './types';
 import CoffeeBeanForm, { type CoffeeBeanFormHandle } from './index';
 import { useThemeColor } from '@/lib/hooks/useThemeColor';
 import { useMultiStepModalHistory } from '@/lib/hooks/useModalHistory';
-import { coffeeBeanImageRepository } from '@/lib/data/repositories';
 
 interface CoffeeBeanFormModalProps {
   showForm: boolean;
@@ -35,8 +34,6 @@ const CoffeeBeanFormModal: React.FC<CoffeeBeanFormModalProps> = ({
 
   // 添加平台检测
   const [isIOS, setIsIOS] = useState(false);
-  const [hydratedInitialBean, setHydratedInitialBean] =
-    useState<ExtendedCoffeeBean | null>(initialBean || null);
 
   // 同步顶部安全区颜色
   const themeColorOverlayRef = useThemeColor({
@@ -66,31 +63,6 @@ const CoffeeBeanFormModal: React.FC<CoffeeBeanFormModalProps> = ({
       return () => clearTimeout(timer);
     }
   }, [showForm]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const hasPersistedInitialBean = Boolean(initialBean?.id);
-
-    if (!showForm || !initialBean) {
-      setHydratedInitialBean(initialBean || null);
-      return;
-    }
-
-    if (!hasPersistedInitialBean) {
-      setHydratedInitialBean(initialBean || null);
-      return;
-    }
-
-    coffeeBeanImageRepository.mergeBean(initialBean).then(bean => {
-      if (!cancelled) {
-        setHydratedInitialBean(bean);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [showForm, initialBean]);
 
   // 使用多步骤历史栈管理
   useMultiStepModalHistory({
@@ -168,11 +140,14 @@ const CoffeeBeanFormModal: React.FC<CoffeeBeanFormModalProps> = ({
       >
         <div className="modal-form-container flex min-h-0 flex-1 flex-col px-6">
           <CoffeeBeanForm
-            key={`bean-form-${hydratedInitialBean?.id || 'new'}-${hydratedInitialBean?.name || ''}-${initialBeanState || 'roasted'}`}
+            key={
+              initialBean?.id ??
+              `new-${initialBean?.name ?? ''}-${initialBeanState ?? 'roasted'}`
+            }
             ref={formRef}
             onSave={onSave}
             onClose={onClose}
-            initialBean={hydratedInitialBean || undefined}
+            initialBean={initialBean || undefined}
             onStepChange={setCurrentStep}
             initialBeanState={initialBeanState}
             roastingSourceBeanId={roastingSourceBeanId}

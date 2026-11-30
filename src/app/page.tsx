@@ -2761,7 +2761,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
 
       if (editingBean?.id) {
         // 普通编辑操作
-        await updateBeanWithCapacityAdjustmentRecord(editingBean.id, bean);
+        await updateBeanWithCapacityAdjustmentRecord(editingBean, bean);
       } else {
         // 普通新增操作
         await addBeanWithInitialCapacityAdjustmentRecord(bean);
@@ -2797,9 +2797,8 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
         checkCoffeeBeans();
       }, 50);
       return true;
-    } catch (_error) {
-      // 保存咖啡豆失败
-      alert('保存失败，请重试');
+    } catch (error) {
+      showErrorReport({ title: '保存咖啡豆失败', source: 'beans:save', error });
       return false;
     }
   };
@@ -4229,7 +4228,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
                     onSaveEdit={async (bean, updates) => {
                       try {
                         await updateBeanWithCapacityAdjustmentRecord(
-                          bean.id,
+                          bean,
                           updates
                         );
                         handleBeanListChange();

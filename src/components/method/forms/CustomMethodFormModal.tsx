@@ -24,6 +24,7 @@ import {
 } from '@/lib/core/config';
 import { loadCustomEquipments } from '@/lib/stores/customEquipmentStore';
 import { nanoid } from 'nanoid';
+import { showErrorReport } from '@/lib/feedback/errorReport';
 
 interface CustomMethodFormModalProps {
   showCustomForm: boolean;
@@ -48,9 +49,6 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
 }) => {
   const formRef = useRef<CustomMethodFormHandle>(null);
   const [_validationError, setValidationError] = useState<string | null>(null);
-  const [_customEquipments, setCustomEquipments] = useState<CustomEquipment[]>(
-    []
-  );
   const [currentCustomEquipment, setCurrentCustomEquipment] =
     useState<CustomEquipment | null>(null);
   // 多步骤表单的当前步骤状态
@@ -69,7 +67,11 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
     setDrawerChrome(defaultDrawerChrome);
   }, [defaultDrawerChrome]);
 
-  const isCustomMethodDrawerOpen = showCustomForm && !!currentCustomEquipment;
+  const isCustomMethodDrawerOpen =
+    showCustomForm &&
+    !!currentCustomEquipment &&
+    (currentCustomEquipment.id === selectedEquipment ||
+      currentCustomEquipment.name === selectedEquipment);
 
   // 步骤变化回调 - 用于浏览器返回时
   const handleStepChange = useCallback((step: number) => {
@@ -94,13 +96,14 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
 
   // 加载自定义器具 - 优化为仅在首次挂载和选择新器具时加载
   useEffect(() => {
+    let cancelled = false;
     const fetchCustomEquipments = async () => {
       // 新建和导入方案都需要知道当前器具，两个表单都不显示时不加载
       if (!showCustomForm && !showImportForm) return;
 
       try {
         const equipments = await loadCustomEquipments();
-        setCustomEquipments(equipments);
+        if (cancelled) return;
 
         // 直接在这里设置currentCustomEquipment，避免依赖另一个useEffect
         if (selectedEquipment) {
@@ -129,6 +132,9 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
     };
 
     fetchCustomEquipments();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedEquipment, showCustomForm, showImportForm]); // 只在selectedEquipment或表单显示状态变化时重新加载
 
   // 根据表单数据保存自定义方法
@@ -165,9 +171,11 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
 
         return methodWithId.id;
       } catch (error) {
-        console.error('保存方案失败:', error);
-        setValidationError('保存失败，请重试');
-        alert('保存方案失败，请重试');
+        showErrorReport({
+          title: '保存方案失败',
+          source: 'methods:save',
+          error,
+        });
         return null;
       }
     },
@@ -242,6 +250,10 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
             className="flex min-h-[calc(88vh-76px)] flex-col px-6 pb-[calc(env(safe-area-inset-bottom)+32px)]"
           >
             <CustomMethodForm
+              key={JSON.stringify([
+                currentCustomEquipment.id,
+                editingMethod?.id ?? editingMethod?.name,
+              ])}
               ref={formRef}
               onSave={handleSaveMethod}
               onBack={handleCloseCustomForm}

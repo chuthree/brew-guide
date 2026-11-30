@@ -89,7 +89,7 @@ export interface CoffeeBeanImageRepository {
 }
 
 export interface CoffeeBeanPersistence {
-  /** expectedRecord adds an optimistic guard on native SQLite backends. */
+  /** Reject an edit if its opening snapshot differs from the persisted bean. */
   saveWithImages(
     bean: CoffeeBean,
     options?: { generateThumbnails?: boolean; expectedRecord?: CoffeeBean }

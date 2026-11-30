@@ -81,16 +81,16 @@ async function addBeanWithInitialCapacityAdjustmentRecordInMutation(
 }
 
 async function updateBeanWithCapacityAdjustmentRecordInMutation(
-  beanId: string,
+  target: string | CoffeeBean,
   updates: Partial<CoffeeBean>
 ): Promise<CoffeeBean | null> {
   const store = getCoffeeBeanStore();
-  const bean = store.getBeanById(beanId);
+  const bean = typeof target === 'string' ? store.getBeanById(target) : target;
   if (!bean) return null;
 
   const updatedBean = await callStoreActionInMutation(
     store.updateBean,
-    beanId,
+    target,
     updates
   );
   if (!updatedBean) return null;

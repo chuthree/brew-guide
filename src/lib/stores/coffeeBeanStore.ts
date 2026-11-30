@@ -40,7 +40,7 @@ interface CoffeeBeanStore {
   loadBeans: () => Promise<void>;
   addBean: (bean: Omit<CoffeeBean, 'id' | 'timestamp'>) => Promise<CoffeeBean>;
   updateBean: (
-    id: string,
+    target: string | CoffeeBean,
     updates: Partial<CoffeeBean>
   ) => Promise<CoffeeBean | null>;
   deleteBean: (id: string) => Promise<boolean>;
@@ -90,12 +90,14 @@ let beanLoadPromise: Promise<void> | null = null;
 
 export const useCoffeeBeanStore = create<CoffeeBeanStore>()(
   subscribeWithSelector((set, get) => {
+    const updateSource = (target: string | CoffeeBean) =>
+      typeof target === 'string' ? get().getBeanById(target) : target;
     const updateBeanInMutation = async (
-      id: string,
-      updates: Partial<CoffeeBean>,
-      existingBean: CoffeeBean | undefined
+      existingBean: CoffeeBean | undefined,
+      updates: Partial<CoffeeBean>
     ) => {
       if (!existingBean) return null;
+      const { id } = existingBean;
 
       const updatedBean = normalizeCoffeeBean(
         {
@@ -246,18 +248,14 @@ export const useCoffeeBeanStore = create<CoffeeBeanStore>()(
         },
 
         updateBean: registerCoordinatedAction(
-          (id: string, updates: Partial<CoffeeBean>) => {
-            const snapshot = get().beans.find(record => record.id === id);
+          (target: string | CoffeeBean, updates: Partial<CoffeeBean>) => {
+            const snapshot = updateSource(target);
             return withDataMutation(() =>
-              updateBeanInMutation(id, updates, snapshot)
+              updateBeanInMutation(snapshot, updates)
             );
           },
-          (id: string, updates: Partial<CoffeeBean>) =>
-            updateBeanInMutation(
-              id,
-              updates,
-              get().beans.find(record => record.id === id)
-            )
+          (target: string | CoffeeBean, updates: Partial<CoffeeBean>) =>
+            updateBeanInMutation(updateSource(target), updates)
         ),
 
         deleteBean: registerCoordinatedAction(

@@ -123,6 +123,8 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
   const persistedBean = storeBean || propBean;
 
   const {
+    originalBean,
+    draftRoasterSettings,
     tempBean,
     setTempBean,
     hasAddDraftContent,
@@ -220,7 +222,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
   const { shouldRender, isVisible, skipNextExitAnimation } =
     usePageTransitionState(isOpen);
   const [printModalOpen, setPrintModalOpen] = useState(false);
-  const [ratingModalOpen, setRatingModalOpen] = useState(false);
+  const [ratingBean, setRatingBean] = useState<CoffeeBean | null>(null);
   const [observedTitleVisible, setObservedTitleVisible] = useState(true);
   const printEnabled = storeSettings.enableBeanPrint === true;
   const showBeanRating = storeSettings.showBeanRating === true;
@@ -235,7 +237,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
     resolveBeanFieldConfig(storeSettings),
     [
       ...detailBlendComponents,
-      ...(isEditMode ? (persistedBean?.blendComponents ?? []) : []),
+      ...(isEditMode ? (originalBean?.blendComponents ?? []) : []),
     ]
   );
   const hasOriginInfoSection =
@@ -453,14 +455,8 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
     };
   }, [bean?.id, isOpen, notesInitialized]);
 
-  // 烘焙商 logo（优化：使用 useMemo 缓存 roasterSettings）
-  const roasterSettings = React.useMemo(
-    () => ({
-      roasterFieldEnabled: storeSettings?.roasterFieldEnabled,
-      roasterSeparator: storeSettings?.roasterSeparator,
-    }),
-    [storeSettings?.roasterFieldEnabled, storeSettings?.roasterSeparator]
-  );
+  const roasterSettings =
+    isFormMode && draftRoasterSettings ? draftRoasterSettings : storeSettings;
 
   const roasterLogoName = useMemo(() => {
     if (!bean?.name || bean?.image) {
@@ -518,10 +514,6 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
         settings.customFlavorPeriod || defaultSettings.customFlavorPeriod;
 
       const currentBean = isFormMode ? tempBean : bean;
-      const roasterSettings = {
-        roasterFieldEnabled: settings.roasterFieldEnabled,
-        roasterSeparator: settings.roasterSeparator,
-      };
       const roasterName = getRoasterName(
         currentBean as CoffeeBean,
         roasterSettings
@@ -808,6 +800,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <div className="absolute inset-0 flex min-h-0 flex-col bg-neutral-50 dark:bg-neutral-900">
             <HeaderBar
+              roasterSettings={roasterSettings}
               isAddMode={isFormMode}
               isEditMode={isEditMode}
               isGreenBean={isGreenBean}
@@ -831,8 +824,8 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
               onConvertToGreen={onConvertToGreen}
               onSaveNew={onSaveNew}
               onSaveEdit={
-                isEditMode && persistedBean
-                  ? updates => onSaveEdit?.(persistedBean, updates)
+                isEditMode && originalBean
+                  ? updates => onSaveEdit?.(originalBean, updates)
                   : undefined
               }
               onSaveComplete={handleFormSaveComplete}
@@ -856,6 +849,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
               {bean ? (
                 <div className="space-y-3 px-6 pb-6 select-text">
                   <BasicInfoSection
+                    roasterSettings={roasterSettings}
                     bean={bean}
                     tempBean={tempBean}
                     isAddMode={isFormMode}
@@ -916,7 +910,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
                     isAddMode={isFormMode}
                     showBeanRating={showBeanRating}
                     ratingInfo={ratingInfo}
-                    onOpenRatingModal={() => setRatingModalOpen(true)}
+                    onOpenRatingModal={() => setRatingBean(persistedBean)}
                   />
 
                   {!isFormMode && (
@@ -970,22 +964,9 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
 
       {/* 评分模态框 */}
       <BeanRatingModal
-        showModal={ratingModalOpen}
-        coffeeBean={bean}
-        onClose={() => setRatingModalOpen(false)}
-        onSave={async (id: string, ratings: Partial<CoffeeBean>) => {
-          try {
-            const { useCoffeeBeanStore } =
-              await import('@/lib/stores/coffeeBeanStore');
-            await useCoffeeBeanStore.getState().updateBean(id, ratings);
-          } catch (error) {
-            showErrorReport({
-              title: '保存评分失败',
-              source: 'beans:rating',
-              error,
-            });
-          }
-        }}
+        showModal={!!ratingBean}
+        coffeeBean={ratingBean ?? persistedBean}
+        onClose={() => setRatingBean(null)}
       />
 
       {/* 删除确认抽屉 */}

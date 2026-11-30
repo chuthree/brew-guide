@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { CoffeeBean } from '@/types/app';
 import ActionMenu, {
   type ActionMenuItem,
@@ -15,8 +15,10 @@ import {
   addCustomPreset,
   type BlendPresetKey,
 } from '@/components/coffee-bean/Form/constants';
-import { useSettingsStore } from '@/lib/stores/settingsStore';
-import { formatBeanDisplayName } from '@/lib/utils/beanVarietyUtils';
+import {
+  formatBeanDisplayName,
+  type RoasterSettings,
+} from '@/lib/utils/beanVarietyUtils';
 import {
   normalizeDelimitedTextList,
   prepareCoffeeBeanRoasterFieldsForSave,
@@ -27,6 +29,7 @@ import {
 } from '@/lib/coffee-beans/capacityAdjustment';
 
 interface HeaderBarProps {
+  roasterSettings: RoasterSettings;
   isAddMode: boolean;
   isEditMode: boolean;
   isGreenBean: boolean;
@@ -59,6 +62,7 @@ interface HeaderBarProps {
 }
 
 const HeaderBar: React.FC<HeaderBarProps> = ({
+  roasterSettings,
   isAddMode,
   isEditMode,
   isGreenBean,
@@ -160,20 +164,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
           : []),
       ];
 
-  // 获取烘焙商字段设置
-  const roasterFieldEnabled = useSettingsStore(
-    state => state.settings.roasterFieldEnabled
-  );
-  const roasterSeparator = useSettingsStore(
-    state => state.settings.roasterSeparator
-  );
-  const roasterSettings = useMemo(
-    () => ({
-      roasterFieldEnabled,
-      roasterSeparator,
-    }),
-    [roasterFieldEnabled, roasterSeparator]
-  );
+  const { roasterFieldEnabled, roasterSeparator } = roasterSettings;
 
   // 获取显示名称
   const displayName = bean ? formatBeanDisplayName(bean, roasterSettings) : '';

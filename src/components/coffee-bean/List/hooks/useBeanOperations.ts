@@ -18,7 +18,7 @@ export const useBeanOperations = () => {
     try {
       if (editingBean) {
         const updatedBean = await updateBeanWithCapacityAdjustmentRecord(
-          editingBean.id,
+          editingBean,
           bean
         );
         if (!updatedBean) {
@@ -44,22 +44,6 @@ export const useBeanOperations = () => {
       return { success: true };
     } catch (error) {
       console.error('Delete bean failed:', error);
-      return { success: false, error };
-    }
-  };
-
-  const handleSaveRating = async (
-    id: string,
-    ratings: Partial<ExtendedCoffeeBean>
-  ) => {
-    try {
-      const updatedBean = await store.updateBean(id, ratings);
-      if (updatedBean) {
-        return { success: true, bean: updatedBean };
-      }
-      return { success: false, error: new Error('Update rating failed') };
-    } catch (error) {
-      console.error('Save rating failed:', error);
       return { success: false, error };
     }
   };
@@ -134,7 +118,6 @@ export const useBeanOperations = () => {
   return {
     handleSaveBean,
     handleDelete,
-    handleSaveRating,
     handleQuickDecrement,
     handleShare,
   };

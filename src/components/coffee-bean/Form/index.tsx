@@ -44,6 +44,7 @@ import {
   normalizeFlavorPeriodDay,
 } from '@/lib/utils/flavorPeriodUtils';
 import { modalHistory } from '@/lib/hooks/useModalHistory';
+import { useCoffeeBeanImage } from '@/lib/hooks/useCoffeeBeanImage';
 import { inferBeanType } from '@/lib/utils/beanTypeInference';
 import { useRoasterLogo, useSettingsStore } from '@/lib/stores/settingsStore';
 import {
@@ -219,6 +220,9 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
     const [currentStep, setCurrentStep] = useState<Step>('basic');
     const inputRef = useRef<HTMLInputElement>(null);
     const canSaveDraft = !initialBean && !roastingSourceBeanId;
+    const [roasterFieldEnabled] = useState(
+      () => !!useSettingsStore.getState().settings.roasterFieldEnabled
+    );
     const [isDraftExitOpen, setIsDraftExitOpen] = useState(false);
     const draftFinishedRef = useRef(false);
     const [emptyDraft] = useState(() => createEmptyBeanDraft(initialBeanState));
@@ -267,18 +271,17 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
     const [bean, setBean] = useState<
       Omit<ExtendedCoffeeBean, 'id' | 'timestamp'>
     >(() => {
-      const currentSettings = useSettingsStore.getState().settings;
       const draft = createInitialBeanDraft({
         initialBean,
         initialBeanState,
         roastingSourceBeanId,
-        roasterFieldEnabled: !!currentSettings.roasterFieldEnabled,
+        roasterFieldEnabled,
       });
 
       if (restoredDraft) {
         return prepareCoffeeBeanRoasterFieldsForFormDraft(
           { ...draft, ...restoredDraft, name: restoredDraft.name || '' },
-          { roasterFieldEnabled: !!currentSettings.roasterFieldEnabled }
+          { roasterFieldEnabled }
         );
       }
 
@@ -360,9 +363,9 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
     const roasterSuggestions = React.useMemo(() => {
       return getCoffeeBeanRoasterSuggestions(
         allBeans,
-        !!settings.roasterFieldEnabled
+        roasterFieldEnabled
       );
-    }, [allBeans, settings.roasterFieldEnabled]);
+    }, [allBeans, roasterFieldEnabled]);
     const blendComponentSuggestions = useBlendComponentSuggestions();
 
     const roasterLogoName = React.useMemo(() => {
@@ -374,6 +377,13 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
 
     // 烘焙商图标仅用于显示，不存储到咖啡豆数据
     const roasterLogo = useRoasterLogo(roasterLogoName);
+    const storedImage = useCoffeeBeanImage(initialBean?.id, {
+      mode: 'original',
+    });
+    const storedBackImage = useCoffeeBeanImage(initialBean?.id, {
+      mode: 'original',
+      side: 'back',
+    });
 
     // 自动聚焦输入框
     useEffect(() => {
@@ -668,15 +678,12 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
         const newComponents = [...prev];
 
         if (field === 'percentage') {
-          if (value === '' || value === null || value === undefined) {
+          newComponents[index] = { ...newComponents[index] };
+          if (value === '' || value == null) {
             delete newComponents[index].percentage;
           } else {
-            // 将输入值转换为数字
-            const numValue =
-              typeof value === 'string' ? parseInt(value) || 0 : value;
-
-            // 直接设置值，AutocompleteInput组件的maxValue属性会负责限制最大值
-            newComponents[index].percentage = numValue;
+            newComponents[index].percentage =
+              typeof value === 'string' ? parseInt(value, 10) || 0 : value;
           }
         } else {
           return updateBlendComponentsDelimitedField(
@@ -749,7 +756,7 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
       // 准备保存的数据
       const finalBean = prepareCoffeeBeanRoasterFieldsForSave(
         { ...bean, blendComponents },
-        { roasterFieldEnabled: settings.roasterFieldEnabled }
+        { roasterFieldEnabled }
       );
 
       // 调用保存回调
@@ -852,7 +859,11 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
         case 'basic':
           return (
             <BasicInfo
-              bean={bean}
+              bean={{
+                ...bean,
+                image: bean.image ?? storedImage,
+                backImage: bean.backImage ?? storedBackImage,
+              }}
               onBeanChange={handleInputChange}
               onImageUpload={handleImageUpload}
               onBackImageUpload={handleBackImageUpload}
@@ -863,7 +874,7 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
               recognitionImage={recognitionImage}
               onCapacityChange={handleCapacityChangeForTypeInference}
               roasterLogo={roasterLogo}
-              roasterFieldEnabled={settings.roasterFieldEnabled}
+              roasterFieldEnabled={roasterFieldEnabled}
               roasterSuggestions={roasterSuggestions}
               roastingSourceBeanId={roastingSourceBeanId}
             />

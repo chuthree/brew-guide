@@ -1,6 +1,10 @@
 import { db } from '@/lib/core/db';
 import type { BrewGuideDB } from '@/lib/core/db';
 import { coffeeBeanRepository } from '@/lib/data/adapters/dexie/coffeeBeanRepository';
+import {
+  assertRecordUnchanged,
+  coffeeBeanSnapshot,
+} from '@/lib/data/recordConflict';
 import type {
   CoffeeBeanImageSide,
   CoffeeBeanImageIdsOptions,
@@ -200,7 +204,7 @@ async function writePreparedCoffeeBeanImages(
 
 async function saveCoffeeBeanWithImagesInDatabase(
   bean: CoffeeBean,
-  options: { generateThumbnails?: boolean } = {},
+  options: { generateThumbnails?: boolean; expectedRecord?: CoffeeBean } = {},
   database: BrewGuideDB = db
 ): Promise<CoffeeBean> {
   const prepared = await prepareCoffeeBeanImageWrite(bean, options, database);
@@ -211,6 +215,12 @@ async function saveCoffeeBeanWithImagesInDatabase(
     database.coffeeBeanImages,
     database.coffeeBeanImageThumbnails,
     async () => {
+      if (options.expectedRecord) {
+        assertRecordUnchanged(
+          coffeeBeanSnapshot(await database.coffeeBeans.get(bean.id)),
+          coffeeBeanSnapshot(options.expectedRecord)
+        );
+      }
       if (prepared.hasImageChange) {
         await writePreparedCoffeeBeanImages(prepared, database);
       }

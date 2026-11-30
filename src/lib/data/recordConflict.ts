@@ -12,7 +12,7 @@ export class RecordConflictError extends Error {
   }
 }
 
-function stableSnapshot(value: unknown): string {
+export function stableSnapshot(value: unknown): string {
   if (value === null || typeof value !== 'object')
     return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(stableSnapshot).join(',')}]`;

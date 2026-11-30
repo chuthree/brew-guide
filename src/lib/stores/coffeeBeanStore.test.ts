@@ -12,6 +12,7 @@ import {
   increaseBeanRemaining,
 } from '@/lib/stores/coffeeBeanStore';
 import { withDataMutation } from '@/lib/data/mutationCoordinator';
+import { updateBeanWithCapacityAdjustmentRecord } from '@/lib/coffee-beans/capacityAdjustment';
 import { callStoreActionInMutation } from '@/lib/data/storeMutationBoundary';
 import * as appRuntime from '@/lib/app/runtime';
 
@@ -77,6 +78,23 @@ describe('coffeeBeanStore image-aware deletion', () => {
       expect(await db.coffeeBeanImages.get(bean.id)).toBeUndefined();
       expect(await db.coffeeBeanImageThumbnails.get(bean.id)).toBeUndefined();
     }
+  });
+
+  it('checks the bean as opened in the editor before applying a full draft', async () => {
+    const original = { ...beans[0], remaining: '200' };
+    const current = { ...original, timestamp: 11, remaining: '180' };
+    await coffeeBeanRepository.save(current);
+    useCoffeeBeanStore.getState().setBeans([current]);
+    await expect(
+      updateBeanWithCapacityAdjustmentRecord(original, {
+        remaining: '200',
+        notes: 'my draft',
+      })
+    ).rejects.toThrow('记录已被其他操作更新');
+    expect(await coffeeBeanRepository.get(current.id)).toEqual(current);
+    await expect(
+      updateBeanWithCapacityAdjustmentRecord(current, { notes: 'fresh edit' })
+    ).resolves.toMatchObject({ remaining: '180', notes: 'fresh edit' });
   });
 
   it('keeps loading beans when optional image diagnostics fail', async () => {

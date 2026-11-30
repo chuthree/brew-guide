@@ -1279,10 +1279,14 @@ const EquipmentMethodSettings: React.FC<EquipmentMethodSettingsProps> = ({
       return (
         <div className="flex min-h-[calc(88vh-76px)] flex-col px-6 pb-[calc(env(safe-area-inset-bottom)+32px)]">
           <CustomMethodForm
+            key={JSON.stringify([
+              activeCustomEquipment.id,
+              editingMethod && getMethodId(editingMethod),
+            ])}
             ref={methodFormRef}
             initialMethod={editingMethod}
             customEquipment={activeCustomEquipment}
-            onSave={method => void handleSaveMethod(method)}
+            onSave={handleSaveMethod}
             onBack={handleDrawerBack}
             currentStep={methodFormStep}
             onStepChange={setMethodFormStep}

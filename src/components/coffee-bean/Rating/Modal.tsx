@@ -8,6 +8,8 @@ import ActionDrawer from '@/components/common/ui/ActionDrawer';
 import ElasticSlider from '@/components/common/ui/ElasticSlider';
 import { formatBeanDisplayName } from '@/lib/utils/beanVarietyUtils';
 import { useSettingsStore } from '@/lib/stores/settingsStore';
+import { getCoffeeBeanStore } from '@/lib/stores/coffeeBeanStore';
+import { showErrorReport } from '@/lib/feedback/errorReport';
 import { ratingSteps } from '@/lib/ratings';
 import DeleteIcon from '@public/images/icons/ui/delete.svg';
 
@@ -51,7 +53,6 @@ interface CoffeeBeanRatingModalProps {
   showModal: boolean;
   coffeeBean: CoffeeBean | null;
   onClose: () => void;
-  onSave: (id: string, ratings: Partial<CoffeeBean>) => void;
   onAfterSave?: () => void;
 }
 
@@ -59,7 +60,6 @@ const CoffeeBeanRatingModal: React.FC<CoffeeBeanRatingModalProps> = ({
   showModal,
   coffeeBean,
   onClose,
-  onSave,
   onAfterSave,
 }) => {
   const roasterFieldEnabled = useSettingsStore(
@@ -101,12 +101,12 @@ const CoffeeBeanRatingModal: React.FC<CoffeeBeanRatingModalProps> = ({
   }, [ratingNotes]);
 
   useEffect(() => {
-    if (coffeeBean) {
+    if (showModal && coffeeBean) {
       setBeanType(coffeeBean.beanType || 'filter');
       setOverallRating(coffeeBean.overallRating || 0);
       setRatingNotes(coffeeBean.ratingNotes || '');
     }
-  }, [coffeeBean]);
+  }, [showModal, coffeeBean]);
 
   const formatRatingValue = React.useCallback((value: number) => {
     return value.toFixed(1);
@@ -129,13 +129,13 @@ const CoffeeBeanRatingModal: React.FC<CoffeeBeanRatingModalProps> = ({
     };
 
     try {
-      await onSave(coffeeBean.id, ratings);
+      await getCoffeeBeanStore().updateBean(coffeeBean, ratings);
       if (onAfterSave) {
         onAfterSave();
       }
       handleDrawerClose();
     } catch (error) {
-      console.error('保存评分失败:', error);
+      showErrorReport({ title: '保存评分失败', source: 'beans:rating', error });
     }
   };
 
@@ -152,7 +152,7 @@ const CoffeeBeanRatingModal: React.FC<CoffeeBeanRatingModalProps> = ({
     if (!coffeeBean) return;
 
     try {
-      await onSave(coffeeBean.id, {
+      await getCoffeeBeanStore().updateBean(coffeeBean, {
         overallRating: undefined,
         ratingNotes: undefined,
       });
@@ -161,7 +161,7 @@ const CoffeeBeanRatingModal: React.FC<CoffeeBeanRatingModalProps> = ({
       }
       handleDrawerClose();
     } catch (error) {
-      console.error('删除评分失败:', error);
+      showErrorReport({ title: '删除评分失败', source: 'beans:rating', error });
     }
   };
 

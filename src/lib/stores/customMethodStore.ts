@@ -16,6 +16,7 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type Method, type CustomEquipment } from '@/lib/core/config';
 import { customMethodRepository } from '@/lib/data/repositories';
+import { RecordConflictError, stableSnapshot } from '@/lib/data/recordConflict';
 import { nanoid } from 'nanoid';
 import {
   isLegacyFormat,
@@ -47,7 +48,8 @@ interface CustomMethodStore {
   updateMethod: (
     equipmentId: string,
     methodId: string,
-    updates: Partial<Method>
+    updates: Partial<Method>,
+    expectedRecord?: Method
   ) => Promise<Method | null>;
   deleteMethod: (equipmentId: string, methodId: string) => Promise<boolean>;
 
@@ -173,15 +175,9 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
               const originalMethods = item.methods;
               const processedMethods = originalMethods.map(ensureMethodId);
 
-              // 检查是否有任何方案被迁移（通过比较 stages 结构）
-              const hasMigration = originalMethods.some((original, index) => {
-                const processed = processedMethods[index];
-                // 如果原始数据有 time 字段但处理后没有，说明发生了迁移
-                if (original.params?.stages && processed.params?.stages) {
-                  return isLegacyFormat(original.params.stages);
-                }
-                return false;
-              });
+              const hasMigration = originalMethods.some(
+                (original, index) => original !== processedMethods[index]
+              );
 
               methodsByEquipment[item.equipmentId] = processedMethods;
 
@@ -229,13 +225,9 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
               const methods = originalMethods.map(ensureMethodId);
 
               // 检查是否发生了迁移
-              const hasMigration = originalMethods.some((original, index) => {
-                const processed = methods[index];
-                if (original.params?.stages && processed.params?.stages) {
-                  return isLegacyFormat(original.params.stages);
-                }
-                return false;
-              });
+              const hasMigration = originalMethods.some(
+                (original, index) => original !== methods[index]
+              );
 
               // 如果发生了迁移，持久化更新
               if (hasMigration) {
@@ -301,9 +293,22 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
           }
         },
 
-        updateMethod: async (equipmentId, methodId, updates) => {
-          const currentMethods = get().methodsByEquipment[equipmentId] || [];
+        updateMethod: async (
+          equipmentId,
+          methodId,
+          updates,
+          expectedRecord
+        ) => {
+          const currentMethods = expectedRecord
+            ? ((await customMethodRepository.get(equipmentId))?.methods ?? [])
+            : get().methodsByEquipment[equipmentId] || [];
           const existingMethod = currentMethods.find(m => m.id === methodId);
+          if (
+            expectedRecord &&
+            stableSnapshot(existingMethod) !== stableSnapshot(expectedRecord)
+          ) {
+            throw new RecordConflictError();
+          }
           if (!existingMethod) return null;
 
           const updatedMethod: Method = {
@@ -595,18 +600,15 @@ async function saveCustomMethodInMutation(
   // 处理新旧两种调用方式
   let equipmentId: string;
   let method: Method;
-  let editingId: string | undefined;
 
   if (typeof arg1 === 'string') {
     // 新方式: saveCustomMethod(equipmentId, method)
     equipmentId = arg1;
     method = arg2 as Method;
-    editingId = editingMethod?.id;
   } else {
     // 旧方式: saveCustomMethod(method, selectedEquipment, customMethods, editingMethod)
     method = arg1;
     equipmentId = arg2 as string;
-    editingId = editingMethod?.id;
   }
 
   if (!equipmentId) {
@@ -614,7 +616,16 @@ async function saveCustomMethodInMutation(
     return null;
   }
 
-  return callStoreActionInMutation(saveMethod, equipmentId, method, editingId);
+  if (editingMethod?.id) {
+    return callStoreActionInMutation(
+      getCustomMethodStore().updateMethod,
+      equipmentId,
+      editingMethod.id,
+      method,
+      editingMethod
+    );
+  }
+  return callStoreActionInMutation(saveMethod, equipmentId, method);
 }
 
 /**

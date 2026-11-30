@@ -20,10 +20,11 @@ import { Steps, NameStep, ParamsStep, StagesStep, Stage } from './components';
 import type { Step } from './components';
 import { MethodWithStages } from '@/lib/types/method';
 import { showToast } from '@/components/common/feedback/LightToast';
+import { showErrorReport } from '@/lib/feedback/errorReport';
 
 // 数据规范化辅助函数
 const normalizeMethodData = (
-  method: Partial<MethodWithStages> & Record<string, unknown>,
+  method: Partial<MethodWithStages>,
   customEquipment: CustomEquipment
 ): MethodWithStages => {
   const normalizedMethod = { ...method };
@@ -242,8 +243,18 @@ const CustomMethodForm = React.forwardRef<
 
     // ===== 工具函数 =====
 
-    // 初始化新方法
-    const initializeNewMethod = useCallback((): MethodWithStages => {
+    const [method, setMethod] = useState<MethodWithStages>(() => {
+      if (initialMethod) {
+        const normalized = normalizeMethodData(initialMethod, customEquipment);
+        if (customEquipment.hasValve && normalized.params.stages) {
+          normalized.params.stages = normalized.params.stages.map(stage => ({
+            ...stage,
+            label: stage.label.replace(/\s*\[开阀\]|\s*\[关阀\]/g, '').trim(),
+          }));
+        }
+        return normalized;
+      }
+
       const isEspresso = isEspressoMachine(customEquipment);
 
       // 意式机类型（使用新数据模型）
@@ -286,12 +297,6 @@ const CustomMethodForm = React.forwardRef<
             : [],
         },
       };
-    }, [customEquipment, enableStageEditing]);
-
-    // 初始化方法状态
-    const [method, setMethod] = useState<MethodWithStages>(() => {
-      // 创建新方法
-      return initializeNewMethod();
     });
 
     // ===== 步骤配置 =====
@@ -357,43 +362,6 @@ const CustomMethodForm = React.forwardRef<
         inputRef.current.focus();
       }
     }, [currentStep]);
-
-    // 监听器具变化，重新初始化方法
-    useEffect(() => {
-      // 只有在没有初始化方法的情况下才重新初始化
-      if (!initialMethod) {
-        setMethod(initializeNewMethod());
-      }
-    }, [
-      customEquipment.animationType,
-      customEquipment.hasValve,
-      customEquipment.customPourAnimations,
-      initialMethod,
-      initializeNewMethod,
-    ]); // 添加缺失的依赖
-
-    // 监听initialMethod变化
-    useEffect(() => {
-      if (initialMethod) {
-        // 使用初始方法
-        const normalizedMethod = normalizeMethodData(
-          initialMethod as Partial<MethodWithStages> & Record<string, unknown>,
-          customEquipment
-        );
-
-        // 处理聪明杯标签特殊情况
-        if (customEquipment.hasValve && normalizedMethod.params.stages) {
-          normalizedMethod.params.stages = normalizedMethod.params.stages.map(
-            stage => ({
-              ...stage,
-              label: stage.label.replace(/\s*\[开阀\]|\s*\[关阀\]/g, '').trim(),
-            })
-          );
-        }
-
-        setMethod(normalizedMethod);
-      }
-    }, [initialMethod, customEquipment]);
 
     // ===== 事件处理函数 =====
 
@@ -736,9 +704,12 @@ const CustomMethodForm = React.forwardRef<
 
           // 保存方法
           await onSave(finalMethod);
-        } catch {
-          // 可以在这里添加用户友好的错误提示
-          alert('保存方案失败，请重试');
+        } catch (error) {
+          showErrorReport({
+            title: '保存方案失败',
+            source: 'methods:save',
+            error,
+          });
         }
       },
       [
