@@ -9,7 +9,7 @@ export const STILL_IMAGE_TYPES = [
 ];
 export const STILL_IMAGE_ACCEPT = STILL_IMAGE_TYPES.join(',');
 const MAX_STILL_IMAGE_BYTES = 5 * 1024 * 1024;
-export const stillImageHint = maxBytes =>
+const stillImageHint = maxBytes =>
   `JPG、PNG、WebP、HEIC 或 HEIF，每张最多 ${maxBytes / (1024 * 1024)} MiB`;
 
 function startsWithBytes(bytes, signature, offset = 0) {
