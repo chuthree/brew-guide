@@ -532,7 +532,11 @@ export class TempFileManager {
       return saved ? 'tauri-document' : 'cancelled';
     }
     if (!Capacitor.isNativePlatform()) {
-      return this.shareJsonFileWeb(jsonData, fileName, shareOptions);
+      if (getIsIOS() && getIsStandalone() && this.isUserActivationExpired()) {
+        return 'activation-required';
+      }
+      this.downloadBlob(this.createJsonFile(jsonData, fileName), fileName);
+      return 'web-download';
     }
 
     if (Capacitor.getPlatform() === 'android') {

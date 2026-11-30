@@ -101,10 +101,13 @@ export const DataManagementSection: React.FC<DataManagementSectionProps> = ({
           type: 'success',
           message: '数据导出完成',
         });
-      } else if (exportResult.mode === 'android-document') {
-        setStatus({ type: 'success', message: '数据导出成功，文件已保存' });
+      } else if (exportResult.mode === 'web-download') {
+        setStatus({
+          type: 'info',
+          message: '已发起备份下载，请在下载列表中查看',
+        });
       } else {
-        setStatus({ type: 'success', message: '数据导出成功，文件已下载' });
+        setStatus({ type: 'success', message: '数据导出成功，文件已保存' });
       }
 
       try {

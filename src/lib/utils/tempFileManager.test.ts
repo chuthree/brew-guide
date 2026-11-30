@@ -419,8 +419,8 @@ describe('TempFileManager JSON saving', () => {
     expect(Filesystem.deleteFile).toHaveBeenCalledOnce();
   });
 
-  it('uses Web Share with a JSON file in an installed iOS PWA', async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
+  it('downloads the JSON backup in an installed iOS PWA even if sharing would abort', async () => {
+    const share = vi.fn().mockRejectedValue(new DOMException('', 'AbortError'));
     const canShare = vi.fn().mockReturnValue(true);
     const downloadClick = vi.fn();
 
@@ -437,7 +437,12 @@ describe('TempFileManager JSON saving', () => {
       matchMedia: () => ({ matches: true }),
     });
     vi.stubGlobal('document', {
-      createElement: () => ({ click: downloadClick }),
+      createElement: () => ({
+        click: downloadClick,
+        style: {},
+        remove: vi.fn(),
+      }),
+      body: { appendChild: vi.fn() },
     });
 
     const mode = await TempFileManager.saveJsonFile(
@@ -450,14 +455,10 @@ describe('TempFileManager JSON saving', () => {
       }
     );
 
-    const sharedFile = share.mock.calls[0]?.[0].files[0];
-    expect(canShare).toHaveBeenCalledOnce();
-    expect(share).toHaveBeenCalledOnce();
-    expect(sharedFile).toBeInstanceOf(File);
-    expect(sharedFile.name).toBe('brew-guide-data.json');
-    expect(sharedFile.type).toBe('application/json');
-    expect(downloadClick).not.toHaveBeenCalled();
-    expect(mode).toBe('native-share');
+    expect(canShare).not.toHaveBeenCalled();
+    expect(share).not.toHaveBeenCalled();
+    expect(downloadClick).toHaveBeenCalledOnce();
+    expect(mode).toBe('web-download');
   });
 
   it('keeps JSON data when sharing needs a fresh user gesture', async () => {
