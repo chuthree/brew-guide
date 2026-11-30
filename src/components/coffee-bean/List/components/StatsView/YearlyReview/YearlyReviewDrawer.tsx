@@ -135,7 +135,10 @@ const YearlyReviewDrawer: React.FC<YearlyReviewDrawerProps> = ({
   );
 
   // 同步顶部安全区颜色
-  useThemeColor({ useOverlay: true, enabled: isOpen });
+  const themeColorOverlayRef = useThemeColor({
+    useOverlay: true,
+    enabled: isOpen,
+  });
 
   // 集成历史栈管理，支持返回键关闭
   useModalHistory({
@@ -207,6 +210,7 @@ const YearlyReviewDrawer: React.FC<YearlyReviewDrawerProps> = ({
         <Drawer.Portal>
           {/* 背景遮罩 */}
           <Drawer.Overlay
+            ref={themeColorOverlayRef}
             className="fixed! inset-0 z-50 bg-black/50"
             style={{ position: 'fixed' }}
           />
@@ -215,7 +219,7 @@ const YearlyReviewDrawer: React.FC<YearlyReviewDrawerProps> = ({
           <Drawer.Content
             className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-w-md flex-col rounded-t-3xl outline-none"
             style={{
-              height: 'calc(100dvh - 24px)',
+              top: 'max(var(--safe-area-top, 0px), calc(env(safe-area-inset-top, 0px) + 24px))',
             }}
             aria-describedby={undefined}
           >
