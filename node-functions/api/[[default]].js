@@ -1019,7 +1019,7 @@ async function handleYearlyReport(context) {
   };
 
   const upstream = await fetch(QINIU_CHAT_COMPLETIONS, {
-    signal: timeoutSignal(MODEL_REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(MODEL_REQUEST_TIMEOUT_MS),
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
