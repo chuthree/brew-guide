@@ -7,8 +7,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Capacitor } from '@capacitor/core';
-import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { type CustomEquipment, type Method } from '@/lib/core/config';
 import { showToast } from '@/components/common/feedback/LightToast';
 
@@ -53,7 +51,6 @@ const EquipmentImportFilePicker = forwardRef<
 >(({ onImport, existingEquipments = [] }, ref) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isImporting, setIsImporting] = useState(false);
-  const isNative = Capacitor.isNativePlatform();
 
   const processImportData = useCallback(
     async (jsonText: string) => {
@@ -147,47 +144,10 @@ const EquipmentImportFilePicker = forwardRef<
     [processImportData]
   );
 
-  const handleNativeFilePicker = useCallback(async () => {
-    try {
-      setIsImporting(true);
-
-      const result = await FilePicker.pickFiles({
-        types: ['application/json'],
-      });
-
-      const file = result.files[0];
-      if (!file) {
-        setIsImporting(false);
-        return;
-      }
-
-      if (!file.path) {
-        throw new Error('无法读取文件');
-      }
-
-      const response = await fetch(file.path);
-      const text = await response.text();
-      await processImportData(text);
-    } catch (error) {
-      showToast({
-        type: 'error',
-        title: (error as Error).message || '选择文件失败，请重试',
-        duration: 3000,
-      });
-      setIsImporting(false);
-    }
-  }, [processImportData]);
-
   const open = useCallback(() => {
     if (isImporting) return;
-
-    if (isNative) {
-      void handleNativeFilePicker();
-      return;
-    }
-
     fileInputRef.current?.click();
-  }, [handleNativeFilePicker, isImporting, isNative]);
+  }, [isImporting]);
 
   useImperativeHandle(ref, () => ({ open }), [open]);
 
