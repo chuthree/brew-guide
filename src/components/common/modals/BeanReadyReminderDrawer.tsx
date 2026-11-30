@@ -2,7 +2,10 @@
 
 import React from 'react';
 import ActionDrawer from '@/components/common/ui/ActionDrawer';
-import type { BeanReadyReminderItem } from '@/lib/utils/beanReadyReminderUtils';
+import {
+  markBeanReadyReminderShownToday,
+  type BeanReadyReminderItem,
+} from '@/lib/utils/beanReadyReminderUtils';
 import AcuteIcon from '@public/images/icons/ui/acute.svg';
 
 interface BeanReadyReminderDrawerProps {
@@ -10,6 +13,12 @@ interface BeanReadyReminderDrawerProps {
   items: BeanReadyReminderItem[];
   onClose: () => void;
   onBeanClick: (beanId: string) => void;
+}
+
+function recordPresentation() {
+  void markBeanReadyReminderShownToday().catch(error =>
+    console.error('记录咖啡豆提醒失败:', error)
+  );
 }
 
 const BeanReadyReminderDrawer: React.FC<BeanReadyReminderDrawerProps> = ({
@@ -23,6 +32,8 @@ const BeanReadyReminderDrawer: React.FC<BeanReadyReminderDrawerProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       historyId="bean-ready-reminder"
+      priority={0}
+      onPresent={recordPresentation}
     >
       <ActionDrawer.Icon icon={AcuteIcon} />
       <ActionDrawer.Content>

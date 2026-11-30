@@ -186,6 +186,7 @@ export interface AppSettings {
     enabled: boolean;
   };
   showBeanReadyReminderPopup: boolean;
+  yearlyReviewReminderDismissedYear?: number;
 
   // 备份提醒设置
   backupReminder?: {

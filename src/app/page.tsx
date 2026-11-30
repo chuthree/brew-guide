@@ -119,6 +119,10 @@ import { showErrorReport } from '@/lib/feedback/errorReport';
 import BackupReminderModal from '@/components/common/modals/BackupReminderModal';
 import BeanReadyReminderDrawer from '@/components/common/modals/BeanReadyReminderDrawer';
 import FarewellDrawer from '@/components/common/modals/FarewellDrawer';
+import YearlyReviewReminderDrawer from '@/components/common/modals/YearlyReviewReminderDrawer';
+import { useActionDrawerQueue } from '@/lib/hooks/useActionDrawerQueue';
+import { REVIEW_YEAR } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/constants';
+import { useYearlyReviewAvailable } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/availability';
 import SupportDrawer, {
   supportShownKey,
 } from '@/components/common/modals/SupportDrawer';
@@ -376,6 +380,12 @@ const AppLoader = ({
   // 加载过程中不显示任何内容
   return null;
 };
+
+const YearlyReviewDrawer = dynamic(
+  () =>
+    import('@/components/coffee-bean/List/components/StatsView/YearlyReview/YearlyReviewDrawer'),
+  { ssr: false }
+);
 
 const AppContainer = () => {
   const [isAppReady, setIsAppReady] = useState(false);
@@ -1016,7 +1026,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
   const [showEquipmentManagement, setShowEquipmentManagement] = useState(false);
   const [showLegacyDataNotice, setShowLegacyDataNotice] = useState(false);
   const [hasLegacyDataNotice, setHasLegacyDataNotice] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);
   const [showSupport, setShowSupport] = useState(false);
   const [supportAfterAdd, setSupportAfterAdd] = useState<
     '咖啡豆' | '笔记' | null
@@ -1030,6 +1040,50 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
 
   // 备份提醒状态
   const [showBackupReminder, setShowBackupReminder] = useState(false);
+  const yearlyReviewAvailable = useYearlyReviewAvailable();
+  const [yearlyReviewStep, setYearlyReviewStep] = useState<
+    'reminder' | 'openingReview' | 'review' | 'closed'
+  >('reminder');
+  const showYearlyReviewReminder =
+    storeInitialized &&
+    showOnboarding === false &&
+    !showLegacyDataNotice &&
+    !showSupport &&
+    !hasAnyModalOpen &&
+    yearlyReviewStep === 'reminder' &&
+    yearlyReviewAvailable &&
+    settings.yearlyReviewReminderDismissedYear !== REVIEW_YEAR;
+  // 提醒退场和阅读回顾期间共用一个队列位置。
+  const yearlyReviewActive = useActionDrawerQueue(
+    showYearlyReviewReminder ||
+      yearlyReviewStep === 'openingReview' ||
+      yearlyReviewStep === 'review'
+  );
+
+  useEffect(() => {
+    const store = useBrewingNoteStore.getState();
+    if (storeInitialized && !store.initialized) {
+      void store
+        .loadNotes()
+        .catch(error => console.error('加载年度回顾笔记失败:', error));
+    }
+  }, [storeInitialized]);
+
+  const dismissYearlyReviewReminder = (step: 'closed' | 'openingReview') => {
+    setYearlyReviewStep(step);
+    if (settings.yearlyReviewReminderDismissedYear !== REVIEW_YEAR) {
+      void updateSettings({
+        yearlyReviewReminderDismissedYear: REVIEW_YEAR,
+      }).catch(() => showToast({ title: '年度回顾提醒状态保存失败' }));
+    }
+  };
+  const skipYearlyReview = () => dismissYearlyReviewReminder('closed');
+  const openYearlyReview = () => dismissYearlyReviewReminder('openingReview');
+  const finishYearlyReminderExit = useCallback(async () => {
+    await modalHistory.whenIdle();
+    setYearlyReviewStep(step => (step === 'openingReview' ? 'review' : step));
+  }, []);
+  const closeYearlyReview = () => setYearlyReviewStep('closed');
   const [reminderType, setReminderType] = useState<BackupReminderType | null>(
     null
   );
@@ -1284,8 +1338,10 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
       }
     };
 
-    // 立即执行初始化
-    initializeApp();
+    // 检查失败时仍允许后续启动提醒继续。
+    void initializeApp().finally(() => {
+      if (isMounted) setShowOnboarding(value => value ?? false);
+    });
 
     // 清理函数
     return () => {
@@ -1325,7 +1381,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
           {
             buildBeanReadyReminderItems,
             getLocalISODate,
-            markBeanReadyReminderShownToday,
             shouldShowBeanReadyReminderToday,
           },
         ] = await Promise.all([
@@ -1350,7 +1405,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
 
         setBeanReadyReminderItems(items);
         setShowBeanReadyReminder(true);
-        void markBeanReadyReminderShownToday(today);
       } catch (error) {
         console.error('检查咖啡豆提醒失败:', error);
       }
@@ -3283,6 +3337,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
       showLegacyDataNotice ||
       showBackupReminder ||
       showBeanReadyReminder ||
+      yearlyReviewActive ||
       modalHistory.getStackLength() > 0 ||
       document.querySelector('[role="dialog"][data-state="open"]')
     )
@@ -4436,6 +4491,18 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
           </AnimatePresence>
         </motion.div>
 
+        <YearlyReviewReminderDrawer
+          isOpen={yearlyReviewActive && showYearlyReviewReminder}
+          onClose={skipYearlyReview}
+          onGoToReview={openYearlyReview}
+          onExitComplete={finishYearlyReminderExit}
+        />
+        {yearlyReviewStep === 'review' && (
+          <YearlyReviewDrawer
+            isOpen={yearlyReviewActive}
+            onClose={closeYearlyReview}
+          />
+        )}
         <BackupReminderModal
           isOpen={showBackupReminder}
           onClose={() => setShowBackupReminder(false)}
