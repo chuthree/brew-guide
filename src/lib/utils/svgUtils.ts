@@ -69,6 +69,57 @@ export const setSvgDimensions = (
     return setAttribute(setAttribute(svgTag, 'width', width), 'height', height);
   });
 
+const ALLOWED_SVG_TAGS = new Set([
+  'svg',
+  'g',
+  'path',
+  'line',
+  'polyline',
+  'polygon',
+  'rect',
+  'circle',
+  'ellipse',
+]);
+
+const ALLOWED_SVG_ATTRIBUTES = new Set([
+  'xmlns',
+  'width',
+  'height',
+  'viewBox',
+  'preserveAspectRatio',
+  'class',
+  'd',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'points',
+  'transform',
+  'fill',
+  'fill-rule',
+  'fill-opacity',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-opacity',
+  'opacity',
+  'color',
+  'vector-effect',
+]);
+
+const UNSAFE_ATTR_VALUE_PATTERN = /(?:javascript:|data:|expression\s*\(|url\s*\()/i;
+
 const parseSafeSvg = (svgString: string): Document | null => {
   if (
     typeof DOMParser === 'undefined' ||
@@ -80,26 +131,37 @@ const parseSafeSvg = (svgString: string): Document | null => {
   const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
   if (doc.querySelector('parsererror')) return null;
 
-  doc
-    .querySelectorAll('script, foreignObject, iframe, object, embed')
-    .forEach(node => node.remove());
+  const root = doc.documentElement;
+  if (!root || root.localName !== 'svg') return null;
 
-  doc.querySelectorAll('*').forEach(element => {
-    Array.from(element.attributes).forEach(attribute => {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.trim().toLowerCase();
+  const sanitizeElement = (element: Element) => {
+    for (const attribute of Array.from(element.attributes)) {
+      const trimmedValue = attribute.value.trim();
       if (
-        name.startsWith('on') ||
-        value.startsWith('javascript:') ||
-        value.startsWith('data:text/html') ||
-        ((name === 'href' || name === 'xlink:href') &&
-          (value.startsWith('javascript:') || value.startsWith('data:'))) ||
-        (name === 'style' && /(?:expression|url\s*\()/i.test(value))
+        !ALLOWED_SVG_ATTRIBUTES.has(attribute.name) ||
+        UNSAFE_ATTR_VALUE_PATTERN.test(trimmedValue)
       ) {
         element.removeAttribute(attribute.name);
       }
-    });
-  });
+    }
+
+    for (const child of Array.from(element.childNodes)) {
+      if (child.nodeType === 1) {
+        const childElement = child as Element;
+        // Strict case-sensitive allowlist prevents XML/HTML5 case-mismatch bypasses
+        if (!ALLOWED_SVG_TAGS.has(childElement.localName)) {
+          childElement.remove();
+          continue;
+        }
+        sanitizeElement(childElement);
+      } else if (child.nodeType !== 3 || child.textContent?.trim()) {
+        // Drop comments, processing instructions, CDATA, and non-whitespace text nodes
+        child.parentNode?.removeChild(child);
+      }
+    }
+  };
+
+  sanitizeElement(root);
 
   return doc;
 };
