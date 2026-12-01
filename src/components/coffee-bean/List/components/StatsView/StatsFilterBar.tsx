@@ -1,12 +1,13 @@
 'use client';
 
-import React, { lazy, Suspense, useState } from 'react';
+import React, { useState } from 'react';
 import { REPLAY_TITLE, REVIEW_YEAR } from './YearlyReview/constants';
 import { useYearlyReviewAvailable } from './YearlyReview/availability';
 import { Storage } from '@/lib/core/storage';
 import { X } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { GrainGradient } from '@paper-design/shaders-react';
+import ReviewGradient from './YearlyReview/ReviewGradient';
+import YearlyReviewDrawer from './YearlyReview/YearlyReviewDrawer';
 import { differenceInCalendarDays } from 'date-fns/differenceInCalendarDays';
 import TabButton from '@/components/common/ui/TabButton';
 import {
@@ -26,9 +27,6 @@ import {
   type NavigationSwipeControl,
 } from '@/lib/navigation/navigationSwipe';
 
-const YearlyReviewDrawer = lazy(
-  () => import('./YearlyReview/YearlyReviewDrawer')
-);
 const PREVIEW_CARD_COLORS = ['#00B894', '#55EFC4', '#00CEC9', '#81ECEC'];
 
 export const getNextDateGroupingMode = (
@@ -286,24 +284,7 @@ const StatsFilterBar: React.FC<StatsFilterBarProps> = ({
           whileTap={{ scale: 0.98 }}
           transition={{ type: 'spring', stiffness: 400, damping: 25 }}
         >
-          <GrainGradient
-            colors={PREVIEW_CARD_COLORS}
-            colorBack={PREVIEW_CARD_COLORS[2]}
-            shape="wave"
-            speed={0.6}
-            softness={0.8}
-            intensity={0.5}
-            noise={0.08}
-            scale={2}
-            rotation={90}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              pointerEvents: 'none',
-            }}
-          />
+          <ReviewGradient colors={PREVIEW_CARD_COLORS} speed={0.6} />
           <button
             type="button"
             onClick={openReview}
@@ -325,9 +306,7 @@ const StatsFilterBar: React.FC<StatsFilterBarProps> = ({
         </motion.div>
       )}
       {reviewAvailable && reviewOpen && (
-        <Suspense fallback={null}>
-          <YearlyReviewDrawer isOpen onClose={() => setReviewOpen(false)} />
-        </Suspense>
+        <YearlyReviewDrawer isOpen onClose={() => setReviewOpen(false)} />
       )}
     </div>
   );

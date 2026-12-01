@@ -120,6 +120,7 @@ import BackupReminderModal from '@/components/common/modals/BackupReminderModal'
 import BeanReadyReminderDrawer from '@/components/common/modals/BeanReadyReminderDrawer';
 import FarewellDrawer from '@/components/common/modals/FarewellDrawer';
 import YearlyReviewReminderDrawer from '@/components/common/modals/YearlyReviewReminderDrawer';
+import YearlyReviewDrawer from '@/components/coffee-bean/List/components/StatsView/YearlyReview/YearlyReviewDrawer';
 import { useActionDrawerQueue } from '@/lib/hooks/useActionDrawerQueue';
 import { REVIEW_YEAR } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/constants';
 import { useYearlyReviewAvailable } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/availability';
@@ -380,12 +381,6 @@ const AppLoader = ({
   // 加载过程中不显示任何内容
   return null;
 };
-
-const YearlyReviewDrawer = dynamic(
-  () =>
-    import('@/components/coffee-bean/List/components/StatsView/YearlyReview/YearlyReviewDrawer'),
-  { ssr: false }
-);
 
 const AppContainer = () => {
   const [isAppReady, setIsAppReady] = useState(false);

@@ -1,6 +1,6 @@
 'use client';
 
-import { rankBeanCategories } from '../../categoryStats';
+import { favoriteRoaster, rankBeanCategories } from '../../categoryStats';
 
 import { REVIEW_YEAR } from '../../constants';
 
@@ -8,7 +8,6 @@ import React, { useRef, useMemo } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import type { CoffeeBean } from '@/types/app';
-import { getRoasterName } from '@/lib/utils/beanVarietyUtils';
 import { useRoasterLogo } from '@/lib/stores/settingsStore';
 
 interface SummaryScreenProps {
@@ -25,33 +24,13 @@ interface SummaryScreenProps {
 const SummaryScreen: React.FC<SummaryScreenProps> = ({ beans, onComplete }) => {
   // 统计数据
   const stats = useMemo(() => {
-    // 烘焙商统计
-    const roasterCount = new Map<string, { count: number; images: string[] }>();
-
-    beans.forEach(bean => {
-      const roaster = getRoasterName(bean);
-      if (roaster) {
-        if (!roasterCount.has(roaster)) {
-          roasterCount.set(roaster, { count: 0, images: [] });
-        }
-        const data = roasterCount.get(roaster)!;
-        data.count += 1;
-        if (bean.image) {
-          data.images.push(bean.image);
-        }
-      }
-    });
-
-    // 获取最喜欢的烘焙商
-    let topRoaster = { name: '未知', count: 0, images: [] as string[] };
-    roasterCount.forEach((data, name) => {
-      if (data.count > topRoaster.count) {
-        topRoaster = { name, ...data };
-      }
-    });
-
+    const roaster = favoriteRoaster(beans);
     return {
-      roaster: topRoaster,
+      roaster: {
+        name: roaster.name,
+        count: roaster.beans.length,
+        image: roaster.beans.find(bean => bean.image)?.image,
+      },
       origins: rankBeanCategories(beans, 'origin').slice(0, 3),
       varieties: rankBeanCategories(beans, 'variety').slice(0, 3),
       processes: rankBeanCategories(beans, 'process').slice(0, 3),
@@ -79,36 +58,36 @@ const SummaryScreen: React.FC<SummaryScreenProps> = ({ beans, onComplete }) => {
         isRoaster: true,
         label: stats.roaster.name,
       });
-    } else if (stats.roaster.images.length > 0) {
+    } else if (stats.roaster.image) {
       images.push({
-        src: stats.roaster.images[0],
+        src: stats.roaster.image,
         isRoaster: true,
         label: stats.roaster.name,
       });
     }
 
     // 产地图片（正方形）
-    if (stats.origins[0]?.image) {
+    if (stats.origins[0]?.imageBean?.image) {
       images.push({
-        src: stats.origins[0].image,
+        src: stats.origins[0].imageBean.image,
         isRoaster: false,
         label: stats.origins[0].name,
       });
     }
 
     // 品种图片（正方形）
-    if (stats.varieties[0]?.image) {
+    if (stats.varieties[0]?.imageBean?.image) {
       images.push({
-        src: stats.varieties[0].image,
+        src: stats.varieties[0].imageBean.image,
         isRoaster: false,
         label: stats.varieties[0].name,
       });
     }
 
     // 处理法图片（正方形）
-    if (stats.processes[0]?.image) {
+    if (stats.processes[0]?.imageBean?.image) {
       images.push({
-        src: stats.processes[0].image,
+        src: stats.processes[0].imageBean.image,
         isRoaster: false,
         label: stats.processes[0].name,
       });

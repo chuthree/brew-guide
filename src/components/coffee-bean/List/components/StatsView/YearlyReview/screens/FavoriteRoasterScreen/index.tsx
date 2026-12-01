@@ -4,13 +4,13 @@ import React, { useRef, useMemo, useState, useEffect } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import type { CoffeeBean } from '@/types/app';
-import { getRoasterName } from '@/lib/utils/beanVarietyUtils';
+import { favoriteRoaster } from '../../categoryStats';
 import { useRoasterLogo } from '@/lib/stores/settingsStore';
 
 // 预加载图片的工具函数
 const preloadImages = (urls: string[]): Promise<void[]> => {
   return Promise.all(
-    urls.map(
+    [...new Set(urls)].map(
       url =>
         new Promise<void>(resolve => {
           const img = new Image();
@@ -49,44 +49,11 @@ const FavoriteRoasterScreen: React.FC<FavoriteRoasterScreenProps> = ({
   const [currentSegment, setCurrentSegment] = useState<number>(0);
 
   // 计算最爱的烘焙商和对应图片
-  const { roasterName, beanCount, rawRoasterImages } = useMemo(() => {
-    const roasterCount = new Map<string, number>();
-    const roasterBeans = new Map<string, CoffeeBean[]>();
-
-    beans.forEach(bean => {
-      const roaster = getRoasterName(bean);
-      if (roaster) {
-        roasterCount.set(roaster, (roasterCount.get(roaster) || 0) + 1);
-        if (!roasterBeans.has(roaster)) {
-          roasterBeans.set(roaster, []);
-        }
-        roasterBeans.get(roaster)!.push(bean);
-      }
-    });
-
-    // 找出数量最多的烘焙商
-    let maxRoaster = '未知';
-    let maxCount = 0;
-
-    roasterCount.forEach((count, roaster) => {
-      if (count > maxCount) {
-        maxCount = count;
-        maxRoaster = roaster;
-      }
-    });
-
-    // 获取该烘焙商的咖啡豆图片
-    const beanList = roasterBeans.get(maxRoaster) || [];
-    const images = beanList
-      .filter(bean => bean.image && bean.image.trim() !== '')
-      .map(bean => bean.image as string);
-
-    return {
-      roasterName: maxRoaster,
-      beanCount: maxCount,
-      rawRoasterImages: images,
-    };
-  }, [beans]);
+  const { name: roasterName, beans: roasterBeans } = useMemo(
+    () => favoriteRoaster(beans),
+    [beans]
+  );
+  const beanCount = roasterBeans.length;
 
   const roasterLogo = useRoasterLogo(
     roasterName && roasterName !== '未知' ? roasterName : null
@@ -102,7 +69,10 @@ const FavoriteRoasterScreen: React.FC<FavoriteRoasterScreenProps> = ({
     }
 
     // 添加咖啡豆图片
-    allImages.push(...rawRoasterImages);
+    for (const bean of roasterBeans) {
+      if (bean.image) allImages.push(bean.image);
+      if (allImages.length === 6) break;
+    }
 
     // 如果有图片但不足 6 张，重复填充
     if (allImages.length > 0) {
@@ -110,19 +80,19 @@ const FavoriteRoasterScreen: React.FC<FavoriteRoasterScreenProps> = ({
     }
 
     return allImages;
-  }, [roasterLogo, rawRoasterImages]);
+  }, [roasterLogo, roasterBeans]);
 
   // 预加载所有图片
   const [imagesLoaded, setImagesLoaded] = useState(false);
 
   useEffect(() => {
-    if (roasterImages.length > 0) {
-      preloadImages(roasterImages).then(() => {
-        setImagesLoaded(true);
-      });
-    } else {
-      setImagesLoaded(true);
-    }
+    let active = true;
+    void preloadImages(roasterImages).then(() => {
+      if (active) setImagesLoaded(true);
+    });
+    return () => {
+      active = false;
+    };
   }, [roasterImages]);
 
   // 图片未加载完成时不渲染内容

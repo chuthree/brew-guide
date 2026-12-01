@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { loadScreenImages } from '../screenImages';
 import { REVIEW_YEAR } from '../constants';
 import { motion } from 'framer-motion';
 import type { CoffeeBean } from '@/types/app';
@@ -25,7 +26,8 @@ interface ScreenContentProps {
   onStart: () => void;
   onNextScreen: () => void;
   onReplay: () => void;
-  beanImages: string[];
+  imageIds: ReadonlySet<string>;
+  imageIdsLoaded: boolean;
   totalWeight: number;
   beans: CoffeeBean[];
   notes: BrewingNote[];
@@ -41,11 +43,33 @@ const ScreenContent: React.FC<ScreenContentProps> = ({
   onStart,
   onNextScreen,
   onReplay,
-  beanImages,
+  imageIds,
+  imageIdsLoaded,
   totalWeight,
-  beans,
-  notes,
+  beans: yearBeans,
+  notes: yearNotes,
 }) => {
+  const [photos, setPhotos] =
+    useState<Awaited<ReturnType<typeof loadScreenImages>>>();
+  const usesPhotos = hasStarted && screenIndex <= 9 && screenIndex !== 3;
+  useEffect(() => {
+    if (!usesPhotos || !imageIdsLoaded) return;
+    const controller = new AbortController();
+    void loadScreenImages(
+      screenIndex,
+      yearBeans,
+      yearNotes,
+      imageIds,
+      controller.signal
+    ).then(result => {
+      if (!controller.signal.aborted) setPhotos(result);
+    });
+    return () => controller.abort();
+  }, [usesPhotos, screenIndex, yearBeans, yearNotes, imageIds, imageIdsLoaded]);
+
+  const beans = photos?.beans ?? yearBeans;
+  const notes = photos?.notes ?? yearNotes;
+  const beanImages = photos?.beanImages ?? [];
   // 滑动变体动画
   const variants = {
     enter: (dir: number) => ({
@@ -77,6 +101,14 @@ const ScreenContent: React.FC<ScreenContentProps> = ({
         );
       }
       return <WelcomeScreen onComplete={onStart} />;
+    }
+
+    if (usesPhotos && !photos) {
+      return (
+        <div role="status" className="sr-only">
+          正在准备图片…
+        </div>
+      );
     }
 
     switch (screenIndex) {

@@ -245,9 +245,9 @@ const TopStatsList: React.FC<TopStatsListProps> = ({
                   willChange: 'transform, opacity',
                 }}
               >
-                {item.image ? (
+                {item.imageBean?.image ? (
                   <img
-                    src={item.image}
+                    src={item.imageBean.image}
                     alt={item.name}
                     className="h-full w-full object-cover"
                   />
