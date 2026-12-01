@@ -128,7 +128,7 @@ const SegmentWeight: React.FC<SegmentWeightProps> = ({
         <span
           className="font-bold tracking-tighter text-white"
           style={{
-            fontSize: 'clamp(200px, 55vw, 320px)',
+            fontSize: 'clamp(200px, 55cqw, 320px)',
             lineHeight: 0.85,
             textShadow: '0 4px 30px rgba(0,0,0,0.3)',
           }}

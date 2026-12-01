@@ -128,7 +128,7 @@ export default function YearlyReviewStory({
   return (
     <>
       {/* GrainGradient 背景 - 横向拉丝波浪效果 */}
-      <div className="absolute inset-0 overflow-hidden rounded-t-3xl">
+      <div className="absolute inset-0 overflow-hidden">
         <ReviewGradient
           colors={transitionedColors}
           speed={0.8}
@@ -200,21 +200,23 @@ export default function YearlyReviewStory({
           <AnimatePresence>
             {hasStarted && currentScreen < PROGRESS_SCREENS && (
               <motion.div
-                className="relative z-10 mt-1 flex items-center justify-between px-4 text-lg font-medium text-neutral-100"
+                className="relative z-10 mt-1 flex items-center justify-between gap-2 px-4 text-lg font-medium text-neutral-100"
                 initial={{ opacity: 0, filter: 'blur(8px)' }}
                 animate={{ opacity: 1, filter: 'blur(0px)' }}
                 transition={{ duration: 0.4, ease: 'easeOut', delay: 0.1 }}
               >
-                <span className="-ml-[0.05em] tracking-tight">
+                <span className="-ml-[0.05em] shrink-0 tracking-tight">
                   {REPLAY_TITLE}
                 </span>
-                <span className="-mr-[0.05em] tracking-tight">@{username}</span>
+                <span className="-mr-[0.05em] truncate tracking-tight">
+                  @{username}
+                </span>
               </motion.div>
             )}
           </AnimatePresence>
 
           {/* 内容区域 - 带切换动画 */}
-          <div className="relative flex-1">
+          <div className="@container-size relative min-h-0 flex-1 overflow-clip">
             <AnimatePresence mode="wait" custom={direction}>
               <ScreenContent
                 key={hasStarted ? currentScreen : 'welcome'}

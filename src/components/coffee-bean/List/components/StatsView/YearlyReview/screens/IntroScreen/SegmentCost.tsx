@@ -129,7 +129,7 @@ const SegmentCost: React.FC<SegmentCostProps> = ({
         <span
           className="font-bold tracking-tighter text-white"
           style={{
-            fontSize: 'clamp(160px, 45vw, 280px)',
+            fontSize: 'clamp(160px, 45cqw, 280px)',
             lineHeight: 0.85,
             textShadow: '0 4px 30px rgba(0,0,0,0.3)',
           }}

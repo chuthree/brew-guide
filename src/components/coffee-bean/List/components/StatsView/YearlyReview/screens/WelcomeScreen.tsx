@@ -102,7 +102,7 @@ const WelcomeScreen: React.FC<ScreenProps> = ({ onComplete }) => {
   return (
     <div
       ref={containerRef}
-      className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden py-16"
+      className="absolute inset-0 flex flex-col items-center justify-between overflow-x-hidden overflow-y-auto overscroll-contain py-[min(4rem,8cqh)]"
     >
       {/* SVG 滤镜定义 - 用于运动模糊 */}
       <svg className="absolute h-0 w-0" aria-hidden="true">

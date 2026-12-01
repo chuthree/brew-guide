@@ -550,7 +550,7 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
         className="mb-6 flex flex-col"
         style={{ willChange: 'transform, opacity' }}
       >
-        <div className="text-sm text-neutral-500">@{username}</div>
+        <div className="truncate text-sm text-neutral-500">@{username}</div>
         <h1 className="text-xl font-medium tracking-tight text-neutral-800">
           {REVIEW_YEAR} 年度咖啡报告
         </h1>
@@ -559,7 +559,7 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
       {/* 报告内容区域 */}
       <div
         ref={contentRef}
-        className="flex-1 overflow-y-auto"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain wrap-anywhere"
         style={{ willChange: 'transform, opacity' }}
       >
         {isLoading && !error && <p role="status">正在准备年度报告…</p>}

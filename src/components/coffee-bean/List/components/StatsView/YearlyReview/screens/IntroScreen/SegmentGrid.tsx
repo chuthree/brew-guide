@@ -183,45 +183,45 @@ const SegmentGrid: React.FC<SegmentGridProps> = ({
     { scope: containerRef }
   );
 
-  const totalGap = GAP * (COLS - 1);
-  const cellSize = `calc((100vw - 24px - ${totalGap}px) / ${COLS})`;
-
   return (
-    <div ref={containerRef} className="absolute inset-0 overflow-hidden">
+    <div
+      ref={containerRef}
+      className="absolute inset-0 flex flex-col gap-3 overflow-hidden px-3 pt-3 pb-[min(4.5rem,10cqh)]"
+    >
       {/* 图片网格容器 */}
-      <div
-        ref={gridRef}
-        className="absolute top-3 right-3 left-3"
-        style={{
-          height: `calc(((100vw - 24px - ${totalGap}px) / ${COLS} + ${GAP}px) * ${ROWS} - ${GAP}px)`,
-        }}
-      >
-        {gridImages.map((image, index) => (
-          <div
-            key={index}
-            ref={el => {
-              imageRefs.current[index] = el;
-            }}
-            className="absolute overflow-hidden rounded-sm"
-            style={{
-              width: cellSize,
-              height: cellSize,
-              willChange: 'transform',
-            }}
-          >
-            <img
-              src={image}
-              alt="咖啡豆"
-              className="h-full w-full object-cover"
-            />
-          </div>
-        ))}
+      <div className="@container-size min-h-0 flex-1">
+        <div
+          ref={gridRef}
+          className="relative mx-auto h-full max-w-full"
+          style={{
+            width: `calc((100cqh - ${GAP * (ROWS - 1)}px) / ${ROWS} * ${COLS} + ${GAP * (COLS - 1)}px)`,
+          }}
+        >
+          {gridImages.map((image, index) => (
+            <div
+              key={index}
+              ref={el => {
+                imageRefs.current[index] = el;
+              }}
+              className="absolute aspect-square overflow-hidden rounded-sm"
+              style={{
+                width: `calc((100% - ${GAP * (COLS - 1)}px) / ${COLS})`,
+                willChange: 'transform',
+              }}
+            >
+              <img
+                src={image}
+                alt="咖啡豆"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          ))}
+        </div>
       </div>
-
       {/* 底部文字 */}
       <div
         ref={textRef}
-        className="absolute bottom-18 left-0 flex flex-col pl-4 text-white"
+        className="shrink-0 self-start pl-1 text-white"
         style={{
           filter: 'url(#motion-blur)',
           willChange: 'transform, opacity',

@@ -123,7 +123,7 @@ const formatTime = (hour: number, minute: number): string => {
 };
 
 // 图片尺寸常量
-const IMAGE_SIZE = 'clamp(140px, 38vw, 180px)';
+const IMAGE_SIZE = 'min(24cqh, clamp(140px, 38cqw, 180px))';
 const IMAGE_GAP = 12;
 
 /**
@@ -306,7 +306,10 @@ const BrewTimeScreen: React.FC<BrewTimeScreenProps> = ({
     type === 'earliest' ? '今年你最早冲咖啡' : '今年你最晚冲咖啡';
 
   return (
-    <div ref={containerRef} className="absolute inset-0 overflow-hidden">
+    <div
+      ref={containerRef}
+      className="absolute inset-0 flex flex-col overflow-hidden pt-[min(2rem,5cqh)]"
+    >
       {/* SVG 滤镜定义 - 仅用于文字运动模糊 */}
       <svg className="absolute h-0 w-0" aria-hidden="true">
         <defs>
@@ -327,10 +330,7 @@ const BrewTimeScreen: React.FC<BrewTimeScreenProps> = ({
       </svg>
 
       {/* 图片区域 - 两行布局，距离顶部有间距 */}
-      <div
-        className="absolute inset-x-0 top-8 flex flex-col"
-        style={{ gap: `${IMAGE_GAP}px` }}
-      >
+      <div className="flex flex-col" style={{ gap: `${IMAGE_GAP}px` }}>
         {/* 上排 - 5张正方形图片 */}
         <div
           ref={topRowRef}
@@ -391,9 +391,8 @@ const BrewTimeScreen: React.FC<BrewTimeScreenProps> = ({
       {/* 文字 - 紧贴图片下方，带运动模糊 */}
       <div
         ref={textRef}
-        className="absolute inset-x-0 flex flex-col pl-4"
+        className="mt-[min(1.75rem,4cqh)] flex flex-col pl-4"
         style={{
-          top: `calc(${IMAGE_SIZE} * 2 + ${IMAGE_GAP}px * 2 + 32px + 16px)`, // 两行图片高度 + 间距 + top-8 + 文字间距
           filter: `url(#motion-blur-time-${type})`,
           willChange: 'transform, opacity',
         }}
@@ -402,7 +401,7 @@ const BrewTimeScreen: React.FC<BrewTimeScreenProps> = ({
         <span
           className="font-bold tracking-tight text-white"
           style={{
-            fontSize: 'clamp(56px, 16vw, 88px)',
+            fontSize: 'min(20cqh, clamp(56px, 16cqw, 88px))',
             lineHeight: 1,
             textShadow: '0 4px 30px rgba(0,0,0,0.3)',
           }}

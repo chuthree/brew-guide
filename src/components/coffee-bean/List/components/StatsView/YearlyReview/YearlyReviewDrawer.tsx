@@ -31,7 +31,7 @@ function ReviewOpening({ onClose }: { onClose: () => void }) {
         />
       </Suspense>
       {!entered && (
-        <div className="absolute inset-0 grid place-items-center rounded-t-3xl bg-white dark:bg-neutral-900">
+        <div className="absolute inset-0 grid place-items-center bg-white dark:bg-neutral-900">
           <button
             type="button"
             className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-4 focus-visible:right-4"
@@ -91,9 +91,10 @@ export default function YearlyReviewDrawer({
           style={{ position: 'fixed' }}
         />
         <Drawer.Content
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-w-md flex-col rounded-t-3xl bg-white outline-none dark:bg-neutral-900"
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-w-md flex-col overflow-clip rounded-t-3xl bg-white outline-none md:max-h-[50rem] dark:bg-neutral-900"
           style={{
-            top: 'max(var(--safe-area-top, 0px), calc(env(safe-area-inset-top, 0px) + 24px))',
+            height:
+              'calc(100% - max(var(--safe-area-top, 0px), env(safe-area-inset-top, 0px) + 24px))',
           }}
           aria-describedby={undefined}
         >
