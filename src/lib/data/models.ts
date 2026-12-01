@@ -257,6 +257,7 @@ export interface AppSettings {
   enableBeanPrint?: boolean;
   showBeanRating?: boolean;
   beanRatingTenthStep?: boolean;
+  rankingShowEstimatedRatings?: boolean;
 
   // 隐藏的通用方案设置
   hiddenCommonMethods?: Record<string, string[]>;

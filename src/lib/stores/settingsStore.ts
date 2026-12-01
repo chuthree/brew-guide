@@ -167,6 +167,10 @@ const mergeSettingsWithDefaults = (
     ...defaultSettings,
     ...supportedSettings,
     beanCategorySort: settings?.beanCategorySort === 'name' ? 'name' : 'count',
+    rankingShowEstimatedRatings:
+      typeof settings?.rankingShowEstimatedRatings === 'boolean'
+        ? settings.rankingShowEstimatedRatings
+        : (defaultSettings.rankingShowEstimatedRatings ?? true),
     safeAreaMargins: normalizedSafeAreaMargins,
     layoutSettings: normalizeLayoutSettings(settings?.layoutSettings),
     navigationSettings: normalizeNavigationSettings(

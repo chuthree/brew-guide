@@ -282,6 +282,15 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
   const [rankingSelectedRoaster, setRankingSelectedRoaster] = useState<
     string | null
   >(globalCache.rankingSelectedRoaster);
+  const rankingShowEstimatedRatings = useSettingsStore(
+    state => state.settings.rankingShowEstimatedRatings ?? true
+  );
+  const updateSettings = useSettingsStore(state => state.updateSettings);
+  const toggleRankingShowEstimatedRatings = useCallback(() => {
+    void updateSettings({
+      rankingShowEstimatedRatings: !rankingShowEstimatedRatings,
+    });
+  }, [rankingShowEstimatedRatings, updateSettings]);
   const beansContainerRef = useRef<HTMLDivElement | null>(null);
   const hiddenExportContainerRef = useRef<HTMLDivElement>(null);
 
@@ -692,9 +701,13 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
   const loadRatedBeans = React.useCallback(() => {
     if (viewMode !== VIEW_OPTIONS.RANKING) return;
 
-    // 筛选有评分的豆子（手动评分或有笔记评分）
+    // 筛选有评分的豆子（手动评分或按需包含笔记预估评分）
     const ratedBeansData = beans.filter(bean =>
-      hasBeanRating(bean, notes as BrewingNoteData[])
+      hasBeanRating(
+        bean,
+        notes as BrewingNoteData[],
+        rankingShowEstimatedRatings
+      )
     );
 
     const availableDates = getRankingDates(
@@ -781,6 +794,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
     rankingDateGroupingMode,
     rankingSelectedDate,
     rankingSelectedRoaster,
+    rankingShowEstimatedRatings,
   ]);
 
   // 组件打开时加载榜单数据
@@ -2166,6 +2180,10 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
           }}
           rankingAvailableDates={rankingAvailableDates}
           rankingAvailableRoasters={rankingAvailableRoasters}
+          rankingShowEstimatedRatings={rankingShowEstimatedRatings}
+          onToggleRankingShowEstimatedRatings={
+            toggleRankingShowEstimatedRatings
+          }
           isImageFlowMode={isImageFlowMode}
           hasImageBeans={hasImageBeans}
           // 新增显示模式属性
@@ -2327,6 +2345,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
               dateGroupingMode={rankingDateGroupingMode}
               selectedDate={rankingSelectedDate}
               selectedRoaster={rankingSelectedRoaster}
+              showEstimatedRatings={rankingShowEstimatedRatings}
               isSearching={isSearching}
               searchQuery={searchQuery}
               scrollParentRef={rankingScrollEl ?? undefined}

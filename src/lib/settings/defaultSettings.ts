@@ -109,6 +109,7 @@ export const defaultSettings: AppSettings = {
   enableBeanPrint: false,
   showBeanRating: false,
   beanRatingTenthStep: false,
+  rankingShowEstimatedRatings: true,
   hiddenCommonMethods: {},
   hiddenEquipments: [],
   equipmentNameOverrides: {},

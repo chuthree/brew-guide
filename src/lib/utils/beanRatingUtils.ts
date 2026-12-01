@@ -99,15 +99,19 @@ export function getBeanRatingInfo(
 }
 
 /**
- * 判断咖啡豆是否有评分（手动或自动）
+ * 判断咖啡豆是否有评分（可选是否包含基于笔记自动计算的预估评分）
  */
 export function hasBeanRating(
   bean: CoffeeBean,
-  notes: NoteWithTaste[]
+  notes: NoteWithTaste[],
+  includeAutoRating = true
 ): boolean {
   // 有手动评分
   if (bean.overallRating && bean.overallRating > 0) {
     return true;
+  }
+  if (!includeAutoRating) {
+    return false;
   }
   // 有自动计算的评分
   const autoResult = calculateBeanAutoRating(bean.id, notes);

@@ -48,6 +48,7 @@ interface CoffeeBeanRankingProps {
   dateGroupingMode?: RankingDateGroupingMode;
   selectedDate?: string | null;
   selectedRoaster?: string | null;
+  showEstimatedRatings?: boolean;
   isOpen: boolean;
   isSearching?: boolean;
   searchQuery?: string;
@@ -64,6 +65,7 @@ const CoffeeBeanRanking: React.FC<CoffeeBeanRankingProps> = ({
   dateGroupingMode = 'month',
   selectedDate = null,
   selectedRoaster = null,
+  showEstimatedRatings = true,
   isSearching = false,
   searchQuery = '',
   scrollParentRef,
@@ -183,7 +185,11 @@ const CoffeeBeanRanking: React.FC<CoffeeBeanRankingProps> = ({
       const unratedBeansData: CoffeeBean[] = [];
 
       for (const bean of filteredBeans) {
-        const hasRating = hasBeanRating(bean, notes as BrewingNoteData[]);
+        const hasRating = hasBeanRating(
+          bean,
+          notes as BrewingNoteData[],
+          showEstimatedRatings
+        );
         if (hasRating) {
           const ratingInfo = getBeanRatingInfo(
             bean,
@@ -211,6 +217,7 @@ const CoffeeBeanRanking: React.FC<CoffeeBeanRankingProps> = ({
     dateGroupingMode,
     selectedDate,
     selectedRoaster,
+    showEstimatedRatings,
     sortOption,
     sortBeans,
     notes,

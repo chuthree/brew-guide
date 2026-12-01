@@ -451,6 +451,8 @@ interface ViewSwitcherProps {
   onRankingRoasterClick?: (roaster: string | null) => void;
   rankingAvailableDates?: string[];
   rankingAvailableRoasters?: string[];
+  rankingShowEstimatedRatings?: boolean;
+  onToggleRankingShowEstimatedRatings?: () => void;
   // 新增图片流模式相关props
   isImageFlowMode?: boolean;
   hasImageBeans?: boolean;
@@ -553,6 +555,8 @@ const ViewSwitcher: React.FC<ViewSwitcherProps> = ({
   onRankingRoasterClick,
   rankingAvailableDates = [],
   rankingAvailableRoasters = [],
+  rankingShowEstimatedRatings = true,
+  onToggleRankingShowEstimatedRatings,
   isImageFlowMode = false,
   hasImageBeans = true,
   // 新增显示模式参数
@@ -1204,6 +1208,23 @@ const ViewSwitcher: React.FC<ViewSwitcherProps> = ({
                   onSortChange={onSortChange}
                   selectedBeanState={selectedBeanState}
                 />
+              )}
+
+              {/* 显示选项 */}
+              {onToggleRankingShowEstimatedRatings && (
+                <div>
+                  <div className="mb-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                    显示
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FilterButton
+                      isActive={rankingShowEstimatedRatings}
+                      onClick={onToggleRankingShowEstimatedRatings}
+                    >
+                      包含预估评分
+                    </FilterButton>
+                  </div>
+                </div>
               )}
             </FilterPanel>
           </ListFilterBar>
