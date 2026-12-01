@@ -1739,7 +1739,7 @@ const CustomEquipmentForm = forwardRef<
             <button
               type="button"
               onClick={onOpenEquipmentPicker}
-              className="flex w-full cursor-pointer items-center gap-3 px-3.5 py-3.5 text-left transition active:bg-black/5 dark:active:bg-white/5"
+              className="setting-row-body flex w-full cursor-pointer items-center gap-3 px-3.5 text-left transition active:bg-black/5 dark:active:bg-white/5"
             >
               <span className="min-w-0 flex-1 text-sm font-medium text-neutral-900 dark:text-neutral-100">
                 类型
@@ -1941,7 +1941,7 @@ const CustomEquipmentForm = forwardRef<
             <button
               type="button"
               onClick={onImport}
-              className="flex w-full cursor-pointer items-center px-3.5 py-3.5 text-left text-sm font-medium text-neutral-600 transition active:bg-black/5 dark:text-neutral-300 dark:active:bg-white/5"
+              className="setting-row-body flex w-full cursor-pointer items-center px-3.5 text-left text-sm font-medium text-neutral-600 transition active:bg-black/5 dark:text-neutral-300 dark:active:bg-white/5"
             >
               导入器具
             </button>

@@ -85,7 +85,7 @@ const SettingsSearchResults: React.FC<SettingsSearchResultsProps> = ({
 
   return (
     <div className={`${paddingClass} pt-2 pb-8`}>
-      <div className="overflow-hidden rounded-xl bg-neutral-100 dark:bg-neutral-800/40">
+      <div className="setting-surface overflow-hidden bg-neutral-100 dark:bg-neutral-800/40">
         {results.map((item, index) => (
           <SettingsSearchResultRow
             key={item.id}

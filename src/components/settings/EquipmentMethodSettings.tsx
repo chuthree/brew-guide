@@ -224,6 +224,7 @@ const MethodRow: React.FC<{
 
   return (
     <div
+      data-setting-row=""
       data-settings-search-id={settingId}
       className={`flex w-full items-stretch px-3.5 transition-colors duration-200 ${
         isHighlighted ? 'bg-neutral-200/70 dark:bg-neutral-700/45' : ''

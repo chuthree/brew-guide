@@ -42,7 +42,7 @@ const SettingGroup: React.FC<SettingGroupProps> = ({
 }) => {
   return (
     <div className={`${paddingClass} pb-5 ${className}`}>
-      <div className="overflow-hidden rounded-xl bg-neutral-100 dark:bg-neutral-800/40">
+      <div className="setting-surface overflow-hidden bg-neutral-100 dark:bg-neutral-800/40">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
           const {
@@ -69,7 +69,10 @@ const SettingGroup: React.FC<SettingGroupProps> = ({
             item.settingId !== activeSettingId;
 
           return (
-            <div key={`${item.label}-${index}`}>
+            <div
+              key={`${item.label}-${index}`}
+              data-setting-row={isExpanded ? undefined : ''}
+            >
               <Container
                 onClick={!editable && !isSwitch ? item.onClick : undefined}
                 className={`flex w-full items-stretch pr-3.5 pl-[7px] text-sm font-medium text-neutral-800 transition-[background-color,opacity] duration-200 dark:text-neutral-200 ${

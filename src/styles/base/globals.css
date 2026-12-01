@@ -93,7 +93,12 @@
 
 @utility setting-surface {
   @apply rounded-xl;
-  &:has(> :is([data-setting-row], .setting-row-body):only-child) {
+  /* 列表容器本身不算一行，只看里面是否恰有一个设置项。 */
+  &:has(
+    > :only-child:is(button, [data-setting-row], .setting-row-body),
+    > :only-child
+      > :only-child:is(button, [data-setting-row], .setting-row-body)
+  ) {
     border-radius: calc(var(--spacing-setting-row) / 2);
   }
 }

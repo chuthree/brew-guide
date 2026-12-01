@@ -345,7 +345,11 @@ const FlavorPeriodSettings: React.FC<FlavorPeriodSettingsProps> = ({
                   };
 
                   return (
-                    <div key={roaster} className="flex w-full flex-col">
+                    <div
+                      key={roaster}
+                      data-setting-row={isExpanded ? undefined : ''}
+                      className="flex w-full flex-col"
+                    >
                       {/* Header */}
                       <button
                         type="button"
