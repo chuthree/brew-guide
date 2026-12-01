@@ -2,7 +2,7 @@ use tauri::{
     image::Image,
     menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState},
-    Manager, Emitter, Listener,
+    Manager, Emitter,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -364,6 +364,18 @@ fn update_tray_with_beans(app: &tauri::AppHandle, beans: Vec<CoffeeBean>) -> Res
     Ok(())
 }
 
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
+
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -372,7 +384,11 @@ pub fn run() {
 
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.manage(mcp::McpState::default());
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
+        .manage(mcp::McpState::default());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -402,19 +418,7 @@ pub fn run() {
             if let Some((window, url)) = app.get_webview_window("main").zip(main_url) {
                 windows_webview::load_main_window(window, url)?;
             }
-            
-            // 监听应用激活事件（点击 Dock 图标时显示窗口）
-            #[cfg(desktop)]
-            {
-                let app_handle = app.handle().clone();
-                app.listen("tauri://activated", move |_| {
-                    if let Some(window) = app_handle.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
-                });
-            }
-            
+
             // 监听窗口关闭事件（仅桌面端）
             #[cfg(desktop)]
             {
@@ -428,12 +432,14 @@ pub fn run() {
                             } else {
                                 false
                             };
-                            
+
                             if tray_visible {
                                 // 托盘图标可见时：阻止关闭，隐藏窗口
                                 api.prevent_close();
-                                let _ = app_handle.get_webview_window("main").unwrap().hide();
-                                
+                                if let Some(window) = app_handle.get_webview_window("main") {
+                                    let _ = window.hide();
+                                }
+
                                 // macOS: 窗口隐藏后重新隐藏 Dock 图标
                                 #[cfg(target_os = "macos")]
                                 {
@@ -497,10 +503,7 @@ pub fn run() {
                     .on_menu_event(|app, event| {
                         match event.id().as_ref() {
                             "open_app" => {
-                                if let Some(window) = app.get_webview_window("main") {
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
-                                }
+                                show_main_window(app);
                             }
                             "quit" => {
                                 app.exit(0);
@@ -508,13 +511,10 @@ pub fn run() {
                             id if id.starts_with("bean:") => {
                                 // 解析咖啡豆 ID
                                 let bean_id = id.strip_prefix("bean:").unwrap_or("");
-                                
+
                                 // 显示窗口
-                                if let Some(window) = app.get_webview_window("main") {
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
-                                }
-                                
+                                show_main_window(app);
+
                                 // 发送事件给前端，携带咖啡豆 ID
                                 let _ = app.emit("navigate-to-bean", bean_id);
                             }
@@ -523,11 +523,7 @@ pub fn run() {
                     })
                     .on_tray_icon_event(|tray, event| {
                         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                            let app = tray.app_handle();
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
+                            show_main_window(tray.app_handle());
                         }
                     })
                     .build(app)?;
@@ -567,10 +563,7 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
-                if let Some(window) = _app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                show_main_window(_app);
             }
         });
 }
