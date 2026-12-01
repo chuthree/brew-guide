@@ -188,7 +188,7 @@ const BeanPrintModal: React.FC<BeanPrintModalProps> = ({
         <div className="flex h-full flex-col overflow-hidden">
           {/* 顶部栏 */}
           <div
-            className={`sticky top-0 z-10 flex items-center justify-between bg-neutral-50 px-4 py-3 dark:bg-neutral-900 ${
+            className={`sticky top-0 z-10 flex items-center justify-between bg-neutral-50 px-4 pb-3 dark:bg-neutral-900 ${
               isMediumScreen ? 'rounded-t-3xl pt-3' : ''
             }`}
           >
