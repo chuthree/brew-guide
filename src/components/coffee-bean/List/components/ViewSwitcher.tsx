@@ -1034,11 +1034,6 @@ const ViewSwitcher: React.FC<ViewSwitcherProps> = ({
     setExpandedMultiCategory(null);
   }, [selectedBeanState, multipleFiltering, viewMode, setIsFilterExpanded]);
 
-  // 统计视图使用自身的筛选栏。
-  if (viewMode === VIEW_OPTIONS.STATS) {
-    return null;
-  }
-
   const listSearch = {
     active: isSearching,
     input: {

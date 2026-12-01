@@ -47,7 +47,10 @@ import {
   getSearchHistoryPreference,
   addSearchHistory,
 } from './globalCache';
-import { ListHeaderSummary } from '@/components/common/ui/ListFilterBar';
+import {
+  ListHeaderSummary,
+  shouldShowListHeader,
+} from '@/components/common/ui/ListFilterBar';
 import ListView from './ListView';
 import {
   getNotesViewPreference,
@@ -842,8 +845,6 @@ const BrewingHistory: React.FC<BrewingHistoryProps> = ({
     () => calculateNotesDisplayAmount(summaryNotes, noteDisplayMode),
     [summaryNotes, noteDisplayMode]
   );
-  // 基于全部记录判断空状态，保留筛选无结果时的操作入口。
-  const showHeader = notes.length > 0 || isSearching;
 
   // 计算是否有图片笔记（用于禁用/启用图片流按钮）
   const hasImageNotes = useMemo(() => {
@@ -923,7 +924,7 @@ const BrewingHistory: React.FC<BrewingHistoryProps> = ({
         isOpen ? '' : 'hidden'
       }`}
     >
-      {showHeader && (
+      {shouldShowListHeader(notes.length, isSearching) && (
         <div
           className={`sticky top-0 z-10 flex-none space-y-6 bg-neutral-50 ${
             navigationSwipeControl?.isCollapsed ? 'pt-0' : 'pt-6'

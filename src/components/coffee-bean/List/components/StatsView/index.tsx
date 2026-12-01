@@ -1754,14 +1754,6 @@ const RoastedBeanStatsView: React.FC<RoastedBeanStatsViewProps> = ({
     }
   }, [availableDates, selectedDate, isContentMode, isLoading]);
 
-  if (roastedBeans.length === 0) {
-    return (
-      <div className="flex h-32 items-center justify-center text-[10px] tracking-widest text-neutral-500 dark:text-neutral-400">
-        [ 有熟豆数据后，再来查看吧～ ]
-      </div>
-    );
-  }
-
   // 是否显示趋势图
   const showTrendChart = trendData.length > 0;
 
@@ -1957,9 +1949,9 @@ const RoastedBeanStatsView: React.FC<RoastedBeanStatsViewProps> = ({
         {filterBar}
       </div>
       <div className="scroll-with-bottom-bar min-h-0 flex-1 overflow-y-auto px-6 pt-5">
-        {beans.length === 0 ? (
+        {roastedBeans.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-[10px] tracking-widest text-neutral-500 dark:text-neutral-400">
-            [ 有咖啡豆数据后，再来查看吧～ ]
+            [ 有熟豆数据后，再来查看吧～ ]
           </div>
         ) : (
           statsBody

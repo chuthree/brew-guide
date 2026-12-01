@@ -89,6 +89,7 @@ import {
 } from '@/lib/utils/beanVarietyUtils';
 import { useSettingsStore } from '@/lib/stores/settingsStore';
 import ViewSwitcher from './components/ViewSwitcher';
+import { shouldShowListHeader } from '@/components/common/ui/ListFilterBar';
 import InventoryView from './components/InventoryView';
 import BeanListItem from './components/BeanListItem';
 import StatsView from './components/StatsView';
@@ -2054,6 +2055,11 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
     }
   }, [searchQuery, isSearching]);
 
+  const showListHeader = shouldShowListHeader(
+    beans.length,
+    viewMode !== VIEW_OPTIONS.STATS && isSearching
+  );
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* 咖啡豆表单弹出框 */}
@@ -2089,143 +2095,154 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
       />
 
       {/* ViewSwitcher - 固定在顶部 */}
-      <ViewSwitcher
-        filterOptionCounts={filterOptionCounts}
-        multiFilters={multiFilters}
-        onMultiFilterChange={handleMultiFilterChange}
-        onClearMultiFilters={clearMultiFilters}
-        viewMode={viewMode}
-        sortOption={sortOption}
-        onSortChange={handleSortChange}
-        beansCount={
-          isSearching
-            ? searchFilteredBeans.length + searchFilteredEmptyBeans.length
-            : inventoryFilteredBeans.length
-        }
-        totalWeight={calculateTotalWeight(
-          isSearching ? searchFilteredBeans : inventoryFilteredBeans
-        )}
-        rankingBeanType={rankingBeanType}
-        onRankingBeanTypeChange={newType => {
-          setRankingBeanType(newType);
-          // 保存到本地存储
-          globalCache.rankingBeanType = newType;
-          saveRankingBeanTypePreference(newType);
-        }}
-        selectedBeanType={selectedBeanType}
-        onBeanTypeChange={handleBeanTypeChange}
-        selectedBeanState={selectedBeanState}
-        onBeanStateChange={handleBeanStateChange}
-        selectedVariety={selectedVariety}
-        onVarietyClick={handleVarietyClick}
-        showEmptyBeans={showEmptyBeans}
-        onToggleShowEmptyBeans={toggleShowEmptyBeans}
-        availableVarieties={availableVarieties}
-        isSearching={isSearching}
-        setIsSearching={handleSearchModeChange}
-        searchQuery={searchQuery}
-        setSearchQuery={handleSearchQueryChange}
-        rankingBeansCount={rankingBeansCount}
-        // 榜单各类型豆子数量
-        rankingEspressoCount={rankingEspressoCount}
-        rankingFilterCount={rankingFilterCount}
-        rankingOmniCount={rankingOmniCount}
-        rankingFilterMode={rankingFilterMode}
-        onRankingFilterModeChange={mode => {
-          setRankingFilterMode(mode);
-          globalCache.rankingFilterMode = mode;
-          saveRankingFilterModePreference(mode);
-        }}
-        rankingDateGroupingMode={rankingDateGroupingMode}
-        onRankingDateGroupingModeChange={mode => {
-          setRankingDateGroupingMode(mode);
-          setRankingSelectedDate(null);
-          globalCache.rankingDateGroupingMode = mode;
-          globalCache.rankingSelectedDate = null;
-          saveRankingDateGroupingModePreference(mode);
-          saveRankingSelectedDatePreference(null);
-        }}
-        rankingSelectedDate={rankingSelectedDate}
-        onRankingDateClick={date => {
-          setRankingSelectedDate(date);
-          globalCache.rankingSelectedDate = date;
-          saveRankingSelectedDatePreference(date);
-        }}
-        rankingSelectedRoaster={rankingSelectedRoaster}
-        onRankingRoasterClick={roaster => {
-          setRankingSelectedRoaster(roaster);
-          globalCache.rankingSelectedRoaster = roaster;
-          saveRankingSelectedRoasterPreference(roaster);
-        }}
-        rankingAvailableDates={rankingAvailableDates}
-        rankingAvailableRoasters={rankingAvailableRoasters}
-        isImageFlowMode={isImageFlowMode}
-        hasImageBeans={hasImageBeans}
-        // 新增显示模式属性
-        displayMode={displayMode}
-        onDisplayModeChange={handleDisplayModeChange}
-        // 表格列配置属性
-        tableVisibleColumns={tableVisibleColumns}
-        onTableColumnsChange={updateTableVisibleColumns}
-        // 新增分类相关属性
-        filterMode={filterMode}
-        onFilterModeChange={handleFilterModeChange}
-        selectedOrigin={selectedOrigin}
-        onOriginClick={handleOriginClick}
-        selectedProcessingMethod={selectedProcessingMethod}
-        onProcessingMethodClick={handleProcessingMethodClick}
-        selectedFlavorPeriod={selectedFlavorPeriod}
-        onFlavorPeriodClick={handleFlavorPeriodClick}
-        selectedRoaster={selectedRoaster}
-        onRoasterClick={handleRoasterClick}
-        selectedBeanGroupId={selectedBeanGroupId}
-        onBeanGroupClick={handleBeanGroupClick}
-        availableOrigins={availableOrigins}
-        availableProcessingMethods={availableProcessingMethods}
-        availableBeanFieldValues={availableBeanFieldValues}
-        enabledBeanFieldFilterModes={enabledBeanFieldFilterModes}
-        availableFlavorPeriods={availableFlavorPeriods}
-        availableRoasters={availableRoasters}
-        availableBeanGroups={availableBeanGroups}
-        originalTotalWeight={calculateOriginalTotalWeight(
-          isSearching ? searchFilteredBeans : inventoryFilteredBeans
-        )}
-        // 新增导出相关属性
-        onExportPreview={handleExportPreview}
-        // 新增类型统计属性（基于搜索结果）
-        espressoCount={searchAwareTypeStats.espressoCount}
-        filterCount={searchAwareTypeStats.filterCount}
-        omniCount={searchAwareTypeStats.omniCount}
-        // 新增类型剩余量属性（基于搜索结果）
-        espressoRemaining={searchAwareTypeStats.espressoRemaining}
-        filterRemaining={searchAwareTypeStats.filterRemaining}
-        omniRemaining={searchAwareTypeStats.omniRemaining}
-        // 总体类型统计（用于判断按钮禁用状态）
-        totalEspressoCount={totalEspressoCount}
-        totalFilterCount={totalFilterCount}
-        totalOmniCount={totalOmniCount}
-        // 新增搜索历史属性
-        searchHistory={searchHistory}
-        onSearchHistoryClick={handleSearchHistoryClick}
-        searchAllScopeLabel={searchAllScopeLabel}
-        onSearchAllClick={handleSearchAllInventory}
-        // 生豆库启用设置
-        enableGreenBeanInventory={enableGreenBeanInventory}
-        // 预计杯数（基于搜索结果）
-        estimatedCupsLabel={searchAwareEstimatedCupsLabel}
-        // 是否有生豆（用于动态调整列标签）
-        hasGreenBeans={(isSearching
-          ? searchFilteredBeans
-          : inventoryFilteredBeans
-        ).some(bean => bean.beanState === 'green')}
-        navigationToggleControl={navigationToggleControl}
-        navigationSwipeControl={navigationSwipeControl}
-      />
+      {showListHeader && viewMode !== VIEW_OPTIONS.STATS && (
+        <ViewSwitcher
+          filterOptionCounts={filterOptionCounts}
+          multiFilters={multiFilters}
+          onMultiFilterChange={handleMultiFilterChange}
+          onClearMultiFilters={clearMultiFilters}
+          viewMode={viewMode}
+          sortOption={sortOption}
+          onSortChange={handleSortChange}
+          beansCount={
+            isSearching
+              ? searchFilteredBeans.length + searchFilteredEmptyBeans.length
+              : inventoryFilteredBeans.length
+          }
+          totalWeight={calculateTotalWeight(
+            isSearching ? searchFilteredBeans : inventoryFilteredBeans
+          )}
+          rankingBeanType={rankingBeanType}
+          onRankingBeanTypeChange={newType => {
+            setRankingBeanType(newType);
+            // 保存到本地存储
+            globalCache.rankingBeanType = newType;
+            saveRankingBeanTypePreference(newType);
+          }}
+          selectedBeanType={selectedBeanType}
+          onBeanTypeChange={handleBeanTypeChange}
+          selectedBeanState={selectedBeanState}
+          onBeanStateChange={handleBeanStateChange}
+          selectedVariety={selectedVariety}
+          onVarietyClick={handleVarietyClick}
+          showEmptyBeans={showEmptyBeans}
+          onToggleShowEmptyBeans={toggleShowEmptyBeans}
+          availableVarieties={availableVarieties}
+          isSearching={isSearching}
+          setIsSearching={handleSearchModeChange}
+          searchQuery={searchQuery}
+          setSearchQuery={handleSearchQueryChange}
+          rankingBeansCount={rankingBeansCount}
+          // 榜单各类型豆子数量
+          rankingEspressoCount={rankingEspressoCount}
+          rankingFilterCount={rankingFilterCount}
+          rankingOmniCount={rankingOmniCount}
+          rankingFilterMode={rankingFilterMode}
+          onRankingFilterModeChange={mode => {
+            setRankingFilterMode(mode);
+            globalCache.rankingFilterMode = mode;
+            saveRankingFilterModePreference(mode);
+          }}
+          rankingDateGroupingMode={rankingDateGroupingMode}
+          onRankingDateGroupingModeChange={mode => {
+            setRankingDateGroupingMode(mode);
+            setRankingSelectedDate(null);
+            globalCache.rankingDateGroupingMode = mode;
+            globalCache.rankingSelectedDate = null;
+            saveRankingDateGroupingModePreference(mode);
+            saveRankingSelectedDatePreference(null);
+          }}
+          rankingSelectedDate={rankingSelectedDate}
+          onRankingDateClick={date => {
+            setRankingSelectedDate(date);
+            globalCache.rankingSelectedDate = date;
+            saveRankingSelectedDatePreference(date);
+          }}
+          rankingSelectedRoaster={rankingSelectedRoaster}
+          onRankingRoasterClick={roaster => {
+            setRankingSelectedRoaster(roaster);
+            globalCache.rankingSelectedRoaster = roaster;
+            saveRankingSelectedRoasterPreference(roaster);
+          }}
+          rankingAvailableDates={rankingAvailableDates}
+          rankingAvailableRoasters={rankingAvailableRoasters}
+          isImageFlowMode={isImageFlowMode}
+          hasImageBeans={hasImageBeans}
+          // 新增显示模式属性
+          displayMode={displayMode}
+          onDisplayModeChange={handleDisplayModeChange}
+          // 表格列配置属性
+          tableVisibleColumns={tableVisibleColumns}
+          onTableColumnsChange={updateTableVisibleColumns}
+          // 新增分类相关属性
+          filterMode={filterMode}
+          onFilterModeChange={handleFilterModeChange}
+          selectedOrigin={selectedOrigin}
+          onOriginClick={handleOriginClick}
+          selectedProcessingMethod={selectedProcessingMethod}
+          onProcessingMethodClick={handleProcessingMethodClick}
+          selectedFlavorPeriod={selectedFlavorPeriod}
+          onFlavorPeriodClick={handleFlavorPeriodClick}
+          selectedRoaster={selectedRoaster}
+          onRoasterClick={handleRoasterClick}
+          selectedBeanGroupId={selectedBeanGroupId}
+          onBeanGroupClick={handleBeanGroupClick}
+          availableOrigins={availableOrigins}
+          availableProcessingMethods={availableProcessingMethods}
+          availableBeanFieldValues={availableBeanFieldValues}
+          enabledBeanFieldFilterModes={enabledBeanFieldFilterModes}
+          availableFlavorPeriods={availableFlavorPeriods}
+          availableRoasters={availableRoasters}
+          availableBeanGroups={availableBeanGroups}
+          originalTotalWeight={calculateOriginalTotalWeight(
+            isSearching ? searchFilteredBeans : inventoryFilteredBeans
+          )}
+          // 新增导出相关属性
+          onExportPreview={handleExportPreview}
+          // 新增类型统计属性（基于搜索结果）
+          espressoCount={searchAwareTypeStats.espressoCount}
+          filterCount={searchAwareTypeStats.filterCount}
+          omniCount={searchAwareTypeStats.omniCount}
+          // 新增类型剩余量属性（基于搜索结果）
+          espressoRemaining={searchAwareTypeStats.espressoRemaining}
+          filterRemaining={searchAwareTypeStats.filterRemaining}
+          omniRemaining={searchAwareTypeStats.omniRemaining}
+          // 总体类型统计（用于判断按钮禁用状态）
+          totalEspressoCount={totalEspressoCount}
+          totalFilterCount={totalFilterCount}
+          totalOmniCount={totalOmniCount}
+          // 新增搜索历史属性
+          searchHistory={searchHistory}
+          onSearchHistoryClick={handleSearchHistoryClick}
+          searchAllScopeLabel={searchAllScopeLabel}
+          onSearchAllClick={handleSearchAllInventory}
+          // 生豆库启用设置
+          enableGreenBeanInventory={enableGreenBeanInventory}
+          // 预计杯数（基于搜索结果）
+          estimatedCupsLabel={searchAwareEstimatedCupsLabel}
+          // 是否有生豆（用于动态调整列标签）
+          hasGreenBeans={(isSearching
+            ? searchFilteredBeans
+            : inventoryFilteredBeans
+          ).some(bean => bean.beanState === 'green')}
+          navigationToggleControl={navigationToggleControl}
+          navigationSwipeControl={navigationSwipeControl}
+        />
+      )}
 
       {/* 内容区域 - 可滚动 */}
       <div className="flex-1 overflow-hidden">
         {/* 根据视图模式显示不同内容 */}
-        {viewMode === VIEW_OPTIONS.INVENTORY && (
+        {!showListHeader && storeInitialized && (
+          <div className="flex h-32 items-center justify-center text-[10px] tracking-widest text-neutral-500 dark:text-neutral-400">
+            {viewMode === VIEW_OPTIONS.INVENTORY
+              ? `[ 暂无${selectedBeanState === 'green' ? '生豆' : '咖啡豆'}，请点击下方按钮添加 ]`
+              : viewMode === VIEW_OPTIONS.RANKING
+                ? '[ 还没有已评分的咖啡豆 ]'
+                : '[ 有咖啡豆数据后，再来查看吧～ ]'}
+          </div>
+        )}
+        {showListHeader && viewMode === VIEW_OPTIONS.INVENTORY && (
           <div
             className="h-full w-full overflow-y-auto"
             ref={el => {
@@ -2283,7 +2300,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
           </div>
         )}
         {/* 添加统计视图 */}
-        {viewMode === VIEW_OPTIONS.STATS && (
+        {showListHeader && viewMode === VIEW_OPTIONS.STATS && (
           <div className="h-full w-full overflow-hidden">
             <StatsView
               beans={beans}
@@ -2295,7 +2312,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
           </div>
         )}
         {/* 添加榜单视图 */}
-        {viewMode === VIEW_OPTIONS.RANKING && (
+        {showListHeader && viewMode === VIEW_OPTIONS.RANKING && (
           <div
             className="scroll-with-bottom-bar h-full w-full overflow-y-auto"
             ref={el => setRankingScrollEl(el)}

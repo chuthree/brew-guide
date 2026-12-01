@@ -5,6 +5,11 @@ import { X } from 'lucide-react';
 import SearchAllSuggestion from './SearchAllSuggestion';
 import TabBar from './TabBar';
 
+// 按筛选前的记录数判断，筛选无结果时仍可调整条件或退出搜索。
+export function shouldShowListHeader(recordCount: number, isSearching = false) {
+  return recordCount > 0 || isSearching;
+}
+
 interface ListSearch {
   active?: boolean;
   input: Pick<
