@@ -17,6 +17,7 @@ export interface PageStackDrawerAction {
 
 interface PageStackDrawerProps {
   isOpen: boolean;
+  dismissible?: boolean;
   title: string;
   activeKey: string;
   canGoBack: boolean;
@@ -98,6 +99,7 @@ export function useDrawerPageStack<PageKey extends string>(
 
 const PageStackDrawer: React.FC<PageStackDrawerProps> = ({
   isOpen,
+  dismissible = true,
   title,
   activeKey,
   canGoBack,
@@ -194,6 +196,7 @@ const PageStackDrawer: React.FC<PageStackDrawerProps> = ({
   return (
     <Drawer.Root
       open={isOpen}
+      dismissible={dismissible}
       onOpenChange={handleOpenChange}
       onAnimationEnd={handleAnimationEnd}
       repositionInputs={false}

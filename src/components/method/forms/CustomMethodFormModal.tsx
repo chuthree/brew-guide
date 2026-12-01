@@ -232,6 +232,7 @@ const CustomMethodFormModal: React.FC<CustomMethodFormModalProps> = ({
     <>
       <PageStackDrawer
         isOpen={isCustomMethodDrawerOpen}
+        dismissible={false}
         title={editingMethod ? '编辑方案' : '添加方案'}
         activeKey={`custom-method-form-${currentFormStep}`}
         canGoBack={drawerChrome.canGoBack}

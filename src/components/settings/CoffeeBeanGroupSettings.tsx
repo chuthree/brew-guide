@@ -298,11 +298,7 @@ const StackedDrawer: React.FC<StackedDrawerProps> = ({
   const contentZ = layer === 'top' ? 'z-71' : 'z-61';
 
   return (
-    <Drawer.Root
-      open={isOpen}
-      onOpenChange={open => !open && onCancel()}
-      repositionInputs={false}
-    >
+    <Drawer.Root open={isOpen} dismissible={false} repositionInputs={false}>
       <Drawer.Portal>
         <Drawer.Overlay
           ref={themeColorOverlayRef}

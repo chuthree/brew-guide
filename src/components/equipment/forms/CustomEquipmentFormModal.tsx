@@ -131,6 +131,7 @@ const CustomEquipmentFormModal: React.FC<CustomEquipmentFormModalProps> = ({
   return (
     <PageStackDrawer
       isOpen={showForm}
+      dismissible={false}
       title={headerTitle}
       activeKey={`${pageStack.currentPage}-${drawerChrome.key || 'form'}`}
       canGoBack={canGoBack}

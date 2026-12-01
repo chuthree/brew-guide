@@ -1314,6 +1314,7 @@ const EquipmentMethodSettings: React.FC<EquipmentMethodSettingsProps> = ({
 
       <PageStackDrawer
         isOpen={isDrawerOpen && !showImportForm}
+        dismissible={!isEquipmentFormPage}
         title={drawerTitle}
         activeKey={`${drawerStack.currentPage}-${isMethodFormPage ? methodFormStep : drawerChrome.key || activeEquipment?.id || 'empty'}`}
         canGoBack={drawerCanGoBack}
