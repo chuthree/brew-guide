@@ -73,6 +73,80 @@ function beginTransferWakeLock() {
 
 type TransferWakeLock = ReturnType<typeof beginTransferWakeLock>;
 
+function lookupConflictValue(
+  root: Record<string, unknown> | undefined,
+  path: string
+): unknown {
+  if (!root) return undefined;
+  const match = path.match(/^([^[]+)\[([^\]]+)\]$/);
+  if (match) {
+    const [, collection, id] = match;
+    let rows: unknown = root[collection];
+    if (collection.startsWith('customMethodsByEquipment.')) {
+      const equipmentId = collection.slice('customMethodsByEquipment.'.length);
+      const methods = root.customMethodsByEquipment;
+      rows =
+        methods && typeof methods === 'object' && !Array.isArray(methods)
+          ? (methods as Record<string, unknown>)[equipmentId]
+          : undefined;
+    }
+    return Array.isArray(rows)
+      ? rows.find(
+          row =>
+            row &&
+            typeof row === 'object' &&
+            (row as Record<string, unknown>).id === id
+        )
+      : undefined;
+  }
+  let current: unknown = root;
+  for (const segment of path.split('.')) {
+    if (!current || typeof current !== 'object' || Array.isArray(current))
+      return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+function describeConflictStructure(
+  path: string,
+  baseData: Record<string, unknown> | undefined,
+  localData: Record<string, unknown>,
+  remoteData: Record<string, unknown> | undefined
+): string {
+  const before = lookupConflictValue(baseData, path);
+  const left = lookupConflictValue(localData, path);
+  const right = lookupConflictValue(remoteData, path);
+  const kind = !baseData
+    ? 'no-base'
+    : left === undefined
+      ? 'local-deleted'
+      : right === undefined
+        ? 'remote-deleted'
+        : before === undefined
+          ? 'both-added'
+          : 'edit-edit';
+  let diffFields = '';
+  if (
+    left &&
+    right &&
+    typeof left === 'object' &&
+    typeof right === 'object' &&
+    !Array.isArray(left) &&
+    !Array.isArray(right)
+  ) {
+    const leftObj = left as Record<string, unknown>;
+    const rightObj = right as Record<string, unknown>;
+    const keys = [
+      ...new Set([...Object.keys(leftObj), ...Object.keys(rightObj)]),
+    ].filter(key => !syncDataEqual(leftObj[key], rightObj[key]));
+    if (keys.length > 0) {
+      diffFields = `, diffFields=[${keys.slice(0, 10).join(',')}${keys.length > 10 ? ',...' : ''}]`;
+    }
+  }
+  return `${path} (kind=${kind}, hasBase=${Boolean(baseData)}${diffFields})`;
+}
+
 /**
  * 同步管理器基类
  */
@@ -229,8 +303,16 @@ export abstract class BaseSyncManager {
     const merged = remote
       ? mergeSyncData(base?.data, local.data, remote.data)
       : { data: local.data, conflicts: [] };
-    base = undefined;
     if (merged.conflicts.length) {
+      addLog(
+        `冲突诊断 (hasBase=${Boolean(base)}): ${merged.conflicts
+          .slice(0, 10)
+          .map(path =>
+            describeConflictStructure(path, base?.data, local.data, remote?.data)
+          )
+          .join('; ')}`
+      );
+      base = undefined;
       result.conflict = true;
       result.message = `有 ${merged.conflicts.length} 项数据在本机和云端不一致，无法自动合并。本次同步已停止，未覆盖任何数据。请先保留两边备份；不确定保留哪一份时，请复制下方日志寻求帮助，不要直接上传或下载覆盖。`;
       result.errors = merged.conflicts.map(path => {
@@ -284,6 +366,7 @@ export abstract class BaseSyncManager {
       });
       return;
     }
+    base = undefined;
     const content = JSON.stringify({ ...local, data: merged.data });
     const upload = !remote || !syncDataEqual(remote.data, merged.data);
     const download = !syncDataEqual(local.data, merged.data);

@@ -134,9 +134,6 @@ vi.mock('@/lib/app/dataIntegrity', () => ({
   markExpectedCoreDataMutation: vi.fn(),
 }));
 
-vi.mock('@/lib/utils/roasterMigration', () => ({
-  migrateRoasterField: vi.fn(() => Promise.resolve()),
-}));
 
 vi.mock('@/lib/data/repositories', () => ({
   dataImportPersistence: {

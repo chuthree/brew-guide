@@ -1,4 +1,5 @@
 import { omitDeviceSettings } from '@/lib/settings/deviceSettings';
+import { normalizeCoffeeBean } from '@/lib/utils/coffeeBeanUtils';
 
 type Data = Record<string, unknown>;
 export interface SyncDocument {
@@ -56,6 +57,29 @@ function records(value: unknown, path: string): Map<string, Data> {
   return result;
 }
 
+function canonicalizeCoffeeBeanForSync(bean: Data): Data {
+  const normalized = normalizeCoffeeBean(bean, {
+    ensureFlavorArray: true,
+  }) as Data;
+  let result = normalized;
+  for (const key of ['roaster', 'image', 'backImage'] as const) {
+    if (!Object.hasOwn(result, key)) continue;
+    const value = result[key];
+    if (value === undefined || value === null || value === '') {
+      if (result === bean) result = { ...result };
+      delete result[key];
+    }
+  }
+  return result;
+}
+
+function canonicalizeBrewingNoteForSync(note: Data): Data {
+  if (note.rating == null) {
+    return { ...note, rating: 0 };
+  }
+  return note;
+}
+
 export function parseSyncDocument(content: string): SyncDocument {
   const document: unknown = JSON.parse(content);
   if (!isObject(document) || !isObject(document.data)) {
@@ -78,6 +102,13 @@ export function parseSyncDocument(content: string): SyncDocument {
       throw new Error(`同步文件缺少 ${key}，请先用当前版本重新上传完整备份`);
     records(data[key], key);
   }
+  // 与导入/原生存储归一化保持一致，避免跨端导入后因空字段差异触发假冲突。
+  data.coffeeBeans = (data.coffeeBeans as Data[]).map(
+    canonicalizeCoffeeBeanForSync
+  );
+  data.brewingNotes = (data.brewingNotes as Data[]).map(
+    canonicalizeBrewingNoteForSync
+  );
   if (data.customMethodsByEquipment !== undefined) {
     if (!isObject(data.customMethodsByEquipment))
       throw new Error('自定义方案格式无效');

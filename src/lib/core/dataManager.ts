@@ -651,7 +651,10 @@ export const DataManager = {
           );
         }
         const roasters = data.roasterConfigs ?? data['roaster-logos'];
-        if (roasters !== undefined) {
+        const hasSettingsRoasterConfigs =
+          Object.hasOwn(data, 'brewGuideSettings') &&
+          plan.settings?.roasterConfigs !== undefined;
+        if (roasters !== undefined && !hasSettingsRoasterConfigs) {
           if (!Array.isArray(roasters))
             throw new Error('roasterConfigs 格式无效');
           const settings = plan.settings ?? currentSettings;
@@ -703,29 +706,8 @@ export const DataManager = {
                 ? JSON.stringify(data[key])
                 : String(data[key]);
         }
-        if (plan.coffeeBeans) {
-          const { extractRoasterFromName, removeRoasterFromName } =
-            await import('@/lib/utils/beanVarietyUtils');
-          const separator =
-            (plan.settings ?? currentSettings).roasterSeparator || ' ';
-          plan.coffeeBeans = plan.coffeeBeans.map(bean => {
-            if (bean.roaster) return bean;
-            const roaster = extractRoasterFromName(bean.name, separator);
-            return roaster
-              ? {
-                  ...bean,
-                  roaster,
-                  name: removeRoasterFromName(bean.name, separator),
-                }
-              : bean;
-          });
-        }
         if (file) {
           const { readBackupStream } = await import('@/lib/data/backupStream');
-          const { extractRoasterFromName, removeRoasterFromName } =
-            await import('@/lib/utils/beanVarietyUtils');
-          const separator =
-            (plan.settings ?? currentSettings).roasterSeparator || ' ';
           plan.streamed = {
             sections: streamedSections,
             records: (async function* () {
@@ -754,18 +736,6 @@ export const DataManager = {
                         ? { backImage: undefined }
                         : {}),
                     };
-                  if (!bean.roaster) {
-                    const roaster = extractRoasterFromName(
-                      bean.name,
-                      separator
-                    );
-                    if (roaster)
-                      bean = {
-                        ...bean,
-                        roaster,
-                        name: removeRoasterFromName(bean.name, separator),
-                      };
-                  }
                   await imageSourcePayloadValidator.validateCoffeeBeans([bean]);
                   yield { section: 'coffeeBeans' as const, value: bean };
                 } else if (event.section === 'brewingNotes') {

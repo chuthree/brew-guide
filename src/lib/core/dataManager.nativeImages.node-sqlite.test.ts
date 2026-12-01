@@ -199,9 +199,6 @@ vi.mock('@/lib/app/dataIntegrity', () => ({
 vi.mock('@/lib/app/crashDiagnostics', () => ({
   recordCrashOperationStep: vi.fn(),
 }));
-vi.mock('@/lib/utils/roasterMigration', () => ({
-  migrateRoasterField: vi.fn(async () => undefined),
-}));
 vi.mock('@/lib/supabase/realtime', () => ({
   getRealtimeSyncService: () => ({ disconnect: vi.fn(async () => undefined) }),
 }));

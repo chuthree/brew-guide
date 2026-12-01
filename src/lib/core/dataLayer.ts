@@ -17,7 +17,6 @@ import { useCustomMethodStore } from '@/lib/stores/customMethodStore';
 import { useEquipmentStore } from '@/lib/stores/equipmentStore';
 import { useGrinderStore } from '@/lib/stores/grinderStore';
 import { recordCrashCheckpoint } from '@/lib/app/crashDiagnostics';
-import { migrateRoasterField } from '@/lib/utils/roasterMigration';
 import { initializeDataRuntime } from '@/lib/data/runtime';
 import {
   brewingNoteImageRepository,
@@ -74,11 +73,6 @@ async function initializeStores(): Promise<void> {
     // 4. 同步初始化 UI 状态 Store（不需要 await，不涉及异步操作）
     recordCrashCheckpoint('data-layer:ui-store:init');
     useEquipmentStore.getState().initialize();
-
-    // 5. 执行烘焙商字段迁移（如果尚未完成）
-    console.log('📦 Step 4: 检查烘焙商字段迁移...');
-    recordCrashCheckpoint('data-layer:roaster-migrate');
-    await migrateRoasterField();
 
     if (runtimeInitialization.backend === 'dexie') {
       try {

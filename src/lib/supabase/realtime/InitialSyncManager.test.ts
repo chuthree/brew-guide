@@ -137,9 +137,6 @@ vi.mock('@/lib/utils/exportUtils', () => ({
   copyToClipboard: vi.fn(),
 }));
 
-vi.mock('@/lib/utils/roasterMigration', () => ({
-  migrateRoasterField: vi.fn().mockResolvedValue(undefined),
-}));
 
 vi.mock('@/lib/data/repositories', () => ({
   ...mocks.repositories,

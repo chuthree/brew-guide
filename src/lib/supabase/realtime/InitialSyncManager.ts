@@ -548,13 +548,6 @@ export class InitialSyncManager {
     // The first-sync drawer owns refresh; reload also runs the usual migrations.
     if (!firstSync) {
       await refreshAllStores();
-      try {
-        const { migrateRoasterField } =
-          await import('@/lib/utils/roasterMigration');
-        await migrateRoasterField();
-      } catch (e) {
-        console.error('[InitialSync] 烘焙商字段迁移失败:', e);
-      }
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('syncCompleted'));

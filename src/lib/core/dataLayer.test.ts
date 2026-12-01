@@ -7,8 +7,7 @@ const mocks = vi.hoisted(() => ({
     backend: 'dexie',
   })),
   settings: { activeSyncType: 's3', s3Sync: { bucket: 'backup' } },
-  load: vi.fn(async () => undefined),
-  migrate: vi.fn(async (): Promise<void> => undefined),
+  load: vi.fn(async (): Promise<void> => undefined),
   initializeEquipment: vi.fn(),
   exportBeans: vi.fn(async () => []),
   exportNotes: vi.fn(async () => []),
@@ -54,9 +53,6 @@ vi.mock('@/lib/stores/equipmentStore', () => ({
     getState: () => ({ initialize: mocks.initializeEquipment }),
   },
 }));
-vi.mock('@/lib/utils/roasterMigration', () => ({
-  migrateRoasterField: mocks.migrate,
-}));
 vi.mock('@/lib/app/crashDiagnostics', () => ({
   recordCrashCheckpoint: vi.fn(),
 }));
@@ -76,7 +72,7 @@ beforeEach(() => {
 
 it('shares startup work across concurrent callers and retains successful initialization', async () => {
   let release!: () => void;
-  mocks.migrate.mockImplementationOnce(
+  mocks.load.mockImplementationOnce(
     () =>
       new Promise<void>(resolve => {
         release = resolve;
@@ -85,7 +81,7 @@ it('shares startup work across concurrent callers and retains successful initial
   const { initializeDataLayer } = await import('./dataLayer');
   const first = initializeDataLayer();
   const second = initializeDataLayer();
-  await vi.waitFor(() => expect(mocks.migrate).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(6));
   expect(mocks.runtime).toHaveBeenCalledOnce();
   release();
   await Promise.all([first, second]);
@@ -95,15 +91,15 @@ it('shares startup work across concurrent callers and retains successful initial
 });
 
 it('propagates startup failure to all callers and allows a later retry', async () => {
-  mocks.migrate.mockRejectedValueOnce(new Error('migration failed'));
+  mocks.runtime.mockRejectedValueOnce(new Error('runtime failed'));
   const { initializeDataLayer } = await import('./dataLayer');
   const results = await Promise.allSettled([
     initializeDataLayer(),
     initializeDataLayer(),
   ]);
   expect(results).toEqual([
-    { status: 'rejected', reason: new Error('migration failed') },
-    { status: 'rejected', reason: new Error('migration failed') },
+    { status: 'rejected', reason: new Error('runtime failed') },
+    { status: 'rejected', reason: new Error('runtime failed') },
   ]);
   await expect(initializeDataLayer()).resolves.toBeUndefined();
   expect(mocks.runtime).toHaveBeenCalledTimes(2);
@@ -111,7 +107,7 @@ it('propagates startup failure to all callers and allows a later retry', async (
 
 it('waits for the active initialization before exporting data', async () => {
   let release!: () => void;
-  mocks.migrate.mockImplementationOnce(
+  mocks.load.mockImplementationOnce(
     () =>
       new Promise<void>(resolve => {
         release = resolve;
@@ -120,7 +116,7 @@ it('waits for the active initialization before exporting data', async () => {
   const { initializeDataLayer, exportAllData } = await import('./dataLayer');
   const startup = initializeDataLayer();
   const exported = exportAllData();
-  await vi.waitFor(() => expect(mocks.migrate).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(6));
   expect(mocks.exportBeans).not.toHaveBeenCalled();
   release();
   await startup;
