@@ -74,10 +74,72 @@ function canonicalizeCoffeeBeanForSync(bean: Data): Data {
 }
 
 function canonicalizeBrewingNoteForSync(note: Data): Data {
-  if (note.rating == null) {
-    return { ...note, rating: 0 };
+  let result = note;
+  if (result.rating == null) {
+    result = { ...result, rating: 0 };
   }
-  return note;
+  if (
+    Object.hasOwn(result, 'image') &&
+    (result.image === undefined || result.image === null || result.image === '')
+  ) {
+    if (result === note) result = { ...result };
+    delete result.image;
+  }
+  if (
+    Object.hasOwn(result, 'images') &&
+    (result.images === undefined ||
+      result.images === null ||
+      (Array.isArray(result.images) && result.images.length === 0))
+  ) {
+    if (result === note) result = { ...result };
+    delete result.images;
+  }
+  return result;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every(item => typeof item === 'string')
+  );
+}
+
+function isCustomPresetListPath(path: string): boolean {
+  return (
+    /^brewGuideSettings\.customPresets\.[^.]+$/.test(path) ||
+    /^customPresets\.[^.]+$/.test(path)
+  );
+}
+
+function mergeStringSet(
+  hasBase: boolean,
+  before: readonly string[] | undefined,
+  left: readonly string[],
+  right: readonly string[]
+): string[] {
+  if (!hasBase) {
+    return [...new Set([...left, ...right])];
+  }
+  const beforeSet = new Set(before ?? []);
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string) => {
+    if (seen.has(value)) return;
+    seen.add(value);
+    result.push(value);
+  };
+  for (const value of left) {
+    if (rightSet.has(value) || !beforeSet.has(value)) {
+      push(value);
+    }
+  }
+  for (const value of right) {
+    if (!leftSet.has(value) && !beforeSet.has(value)) {
+      push(value);
+    }
+  }
+  return result;
 }
 
 export function parseSyncDocument(content: string): SyncDocument {
@@ -123,6 +185,18 @@ export function parseSyncDocument(content: string): SyncDocument {
   ) {
     delete data.roasterConfigs;
   }
+  // 自定义预设已包含在设置中，避免与顶层旧兼容副本重复参与合并或彼此冲突。
+  if (isObject(data.brewGuideSettings)) {
+    const settings = data.brewGuideSettings;
+    if (
+      settings.customPresets === undefined &&
+      isObject(data.customPresets) &&
+      Object.keys(data.customPresets).length > 0
+    ) {
+      settings.customPresets = data.customPresets;
+    }
+    delete data.customPresets;
+  }
   return { ...document, data } as SyncDocument;
 }
 
@@ -162,6 +236,14 @@ export function mergeSyncData(
     }
     if (!base && left === undefined) return right;
     if (!base && right === undefined) return left;
+    if (
+      isCustomPresetListPath(path) &&
+      isStringArray(left) &&
+      isStringArray(right) &&
+      (before === undefined || isStringArray(before))
+    ) {
+      return mergeStringSet(Boolean(base), before, left, right);
+    }
     // 不拆开同一条记录，以免把两个独立修改拼成未经用户确认的状态。
     if (
       !path.includes('[') &&

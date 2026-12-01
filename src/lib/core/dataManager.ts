@@ -602,15 +602,17 @@ export const DataManager = {
           plan.settings = normalizeImportedSettings(
             settings as _SettingsOptions
           );
-          // Presets have their own backup section; older settings must not erase them.
-          plan.settings.customPresets = currentSettings.customPresets;
+          // Presets have their own backup section; older settings without customPresets must not erase them.
+          if (incoming.customPresets === undefined) {
+            plan.settings.customPresets = currentSettings.customPresets;
+          }
         }
         if (Object.hasOwn(data, 'customPresets')) {
           const presets = data.customPresets;
           if (!presets || typeof presets !== 'object' || Array.isArray(presets))
             throw new Error('customPresets 格式无效，应为对象');
           const normalized: Record<string, string[]> = {
-            ...currentSettings.customPresets,
+            ...(plan.settings?.customPresets ?? currentSettings.customPresets),
           };
           for (const key of CUSTOM_PRESETS_KEYS) {
             const values = Object.hasOwn(presets, key)
