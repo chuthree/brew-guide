@@ -1082,7 +1082,7 @@ const CustomEquipmentForm = forwardRef<
             footer={
               currentEditingAnimation.isSystemDefault
                 ? '系统注水方式只能调整动画，名称不可修改。'
-                : '用于在注水方式卡片中显示，建议简短明确。'
+                : undefined
             }
           >
             <SettingRow vertical>
@@ -1098,11 +1098,7 @@ const CustomEquipmentForm = forwardRef<
             </SettingRow>
           </SettingSection>
 
-          <SettingSection
-            title="动画帧"
-            unstyled
-            footer="在画布上绘制水流轨迹，使用帧缩略图切换帧，多帧会按顺序播放。"
-          >
+          <SettingSection title="动画帧" unstyled>
             <div
               ref={canvasContainerRef}
               className="mx-auto w-full overflow-hidden rounded-xl"
@@ -1554,39 +1550,6 @@ const CustomEquipmentForm = forwardRef<
             </button>
           </div>
         </div>
-
-        <div className="mt-4 rounded-lg bg-neutral-100 p-3 text-xs text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400">
-          <h4 className="mb-1 font-medium">阀门绘制提示</h4>
-          <ul className="list-disc space-y-1 pl-4">
-            <li>
-              当前绘制：{valveEditMode === 'closed' ? '关闭' : '开启'}状态的阀门
-            </li>
-            <li>
-              使用
-              <span className="mx-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-neutral-200 dark:bg-neutral-700">
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M14.6 15.5l4.6-4.6c.4-.4.4-1 0-1.4l-4.6-4.6M9.4 15.5L4.8 10.9c-.4-.4-.4-1 0-1.4l4.6-4.6"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-              按钮切换阀门状态
-            </li>
-            <li>器具显示为底图，另一状态的阀门显示为参考</li>
-            <li>简单明了的形状更易于识别</li>
-            <li>完成后点击右上角保存</li>
-          </ul>
-        </div>
       </div>
     );
 
@@ -1853,11 +1816,6 @@ const CustomEquipmentForm = forwardRef<
 
         {shouldShowPourAnimationControls && (
           <SettingSection title="注水方式" unstyled>
-            {customPourAnimations.length === 0 && (
-              <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
-                自定义器具不继承预设注水动画。请为当前杯型添加注水方式，再在方案中选择。
-              </p>
-            )}
             <div className="grid grid-cols-2 gap-3">
               {customPourAnimations.map(animation => (
                 <div
