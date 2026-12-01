@@ -45,45 +45,21 @@ const illustrations = [
   { file: 'mist-heart.webp', name: '雾蓝爱心' },
 ];
 
-export function AuthorMessage({
-  messages,
-  readingPace = false,
-  compact = false,
-  reply,
-  onClose,
-}: {
-  messages: string[];
-  readingPace?: boolean;
-  compact?: boolean;
-  reply: string;
-  onClose: () => void;
-}) {
-  let totalLength = 0;
-  const rows = [];
-  for (const message of messages) {
-    const start = totalLength;
-    const characters = Array.from(message);
-    totalLength += characters.length;
-    rows.push({ start, characters });
-  }
+function SupportThanks({ onClose }: { onClose: () => void }) {
+  const username = useSettingsStore(state => state.settings.username?.trim());
+  const greeting = Array.from(
+    username ? `${username}，${thanksText}` : thanksText
+  );
+  const wish = Array.from(coffeeWish);
+  const totalLength = greeting.length + wish.length;
   const [typedCount, setTypedCount] = useState(1);
   const reduceMotion = useReducedMotion();
   const count = reduceMotion ? totalLength + 1 : typedCount;
   const canReply = count > totalLength;
-  const betweenMessages =
-    rows.some(row => row.start === count) || count === totalLength;
-  let delay = betweenMessages ? 320 : characterInterval;
-  if (readingPace) {
-    const row = rows.find(
-      row => count > row.start && count <= row.start + row.characters.length
-    );
-    const lastCharacter = row?.characters[count - row.start - 1] ?? '';
-    delay = betweenMessages
-      ? 300
-      : /[，。！？～……]/u.test(lastCharacter)
-        ? 150
-        : 80;
-  }
+  const delay =
+    count === greeting.length || count === totalLength
+      ? 320
+      : characterInterval;
   useEffect(() => {
     if (canReply) return;
     const timer = window.setTimeout(() => setTypedCount(count + 1), delay);
@@ -95,17 +71,17 @@ export function AuthorMessage({
         <Image
           src="/images/content/support/author-avatar.webp"
           alt="开发者 chu3 的头像"
-          width={compact ? 68 : 80}
-          height={compact ? 68 : 80}
+          width={80}
+          height={80}
           className="rounded-full"
         />
       </div>
       <div
         aria-live="polite"
-        className={`flex flex-col items-start gap-2 text-left ${compact ? 'text-base' : 'text-xl'} leading-7 font-medium text-neutral-900 dark:text-neutral-100`}
+        className="flex flex-col items-start gap-2 text-left text-xl leading-7 font-medium text-neutral-900 dark:text-neutral-100"
       >
-        {rows.map(({ start, characters }, row) => {
-          const visible = count - start;
+        {[greeting, wish].map((characters, row) => {
+          const visible = row === 0 ? count : count - greeting.length;
           if (visible <= 0) return null;
           return (
             <p key={row} className={styles.message}>
@@ -126,7 +102,7 @@ export function AuthorMessage({
             onClick={onClose}
             className={`${styles.message} ${styles.reply} mt-4 cursor-pointer self-end text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600`}
           >
-            {reply}
+            好！
             <span className="sr-only">关闭抽屉</span>
           </button>
         )}
@@ -136,8 +112,6 @@ export function AuthorMessage({
 }
 
 function SupportContent({ onClose }: { onClose: () => void }) {
-  const username = useSettingsStore(state => state.settings.username?.trim());
-  const thanksMessage = username ? `${username}，${thanksText}` : thanksText;
   const [step, setStep] = useState<'intro' | 'code' | 'thanks'>('intro');
   const reduceMotion = useReducedMotion();
   const [index, setIndex] = useState(() =>
@@ -181,11 +155,7 @@ function SupportContent({ onClose }: { onClose: () => void }) {
       <div className="relative">
         <ActionDrawer.Switcher activeKey={step}>
           {step === 'thanks' ? (
-            <AuthorMessage
-              messages={[thanksMessage, coffeeWish]}
-              reply="好！"
-              onClose={onClose}
-            />
+            <SupportThanks onClose={onClose} />
           ) : (
             <>
               <div className="grid place-items-center pt-8 pb-6">

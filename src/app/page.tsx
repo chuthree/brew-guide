@@ -118,7 +118,6 @@ import { showToast } from '@/components/common/feedback/LightToast';
 import { showErrorReport } from '@/lib/feedback/errorReport';
 import BackupReminderModal from '@/components/common/modals/BackupReminderModal';
 import BeanReadyReminderDrawer from '@/components/common/modals/BeanReadyReminderDrawer';
-import FarewellDrawer from '@/components/common/modals/FarewellDrawer';
 import YearlyReviewReminderDrawer from '@/components/common/modals/YearlyReviewReminderDrawer';
 import YearlyReviewDrawer from '@/components/coffee-bean/List/components/StatsView/YearlyReview/YearlyReviewDrawer';
 import { useActionDrawerQueue } from '@/lib/hooks/useActionDrawerQueue';
@@ -4492,7 +4491,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
           onBeanClick={handleBeanReadyReminderBeanClick}
         />
         <SupportDrawer isOpen={showSupport} onClose={closeSupport} />
-        {storeInitialized && <FarewellDrawer />}
       </div>
 
       {/* 页面级别的视图选择覆盖层 - 独立渲染，不受父容器转场影响 */}
