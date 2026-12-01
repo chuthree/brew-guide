@@ -24,6 +24,7 @@ interface BrewingNoteEditModalProps {
     options?: BrewingNoteSaveOptions
   ) => void | Promise<void>;
   onClose: () => void;
+  onExitComplete?: () => void;
   settings?: SettingsOptions;
 }
 
@@ -32,6 +33,7 @@ const BrewingNoteEditModal: React.FC<BrewingNoteEditModalProps> = ({
   initialData,
   onSave,
   onClose,
+  onExitComplete,
   settings,
 }) => {
   const formId = useId();
@@ -118,19 +120,11 @@ const BrewingNoteEditModal: React.FC<BrewingNoteEditModalProps> = ({
     [handleSaveRaw]
   );
 
-  // 处理关闭
-  const handleClose = useCallback(() => {
-    // 通知父组件编辑页正在关闭
-    window.dispatchEvent(new CustomEvent('brewingNoteEditClosing'));
-    setQuickModeOverride(null);
-    setDraftSnapshot(null);
-    onClose();
-  }, [onClose, setDraftSnapshot, setQuickModeOverride]);
-
   return (
     <AdaptiveModal
       isOpen={showModal}
-      onClose={handleClose}
+      onClose={onClose}
+      onExitComplete={onExitComplete}
       historyId="brewing-note-edit"
       drawerMaxWidth="448px"
       drawerHeight="90vh"
@@ -143,7 +137,7 @@ const BrewingNoteEditModal: React.FC<BrewingNoteEditModalProps> = ({
           <div className="flex shrink-0 items-center justify-between">
             <button
               type="button"
-              onClick={handleClose}
+              onClick={onClose}
               className="-m-3 cursor-pointer rounded-full p-3"
             >
               <ArrowLeft className="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
@@ -160,7 +154,7 @@ const BrewingNoteEditModal: React.FC<BrewingNoteEditModalProps> = ({
                 expectedRecord={initialData.id ? initialData : undefined}
                 formId={formId}
                 showEquipmentMethodSelector
-                onClose={handleClose}
+                onClose={onClose}
                 onSave={handleSave}
                 initialData={initialData}
                 showSaveButton={false}

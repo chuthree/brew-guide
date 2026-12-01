@@ -8,7 +8,13 @@
  * - 使用流畅的缓动曲线
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
 export interface PageTransitionConfig {
   // 父页面动画配置
@@ -24,14 +30,13 @@ export interface PageTransitionConfig {
   easing: string; // CSS 缓动函数
 }
 
-// iOS 风格的默认配置
-// 使用 iOS 13+ 的官方转场参数
+// 应用内全屏页面共用的转场参数。
 export const IOS_TRANSITION_CONFIG: PageTransitionConfig = {
   parentTranslateX: '-24px', // 主页左移距离
   parentScale: 1, // 不使用缩放，避免位置偏移
   parentOpacity: 0.9, // 轻微降低透明度
   childInitialX: '24px', // 子页面从相同的偏移距离开始（与主页左移距离一致）
-  duration: 350, // iOS 标准转场时长
+  duration: 350,
   easing: 'cubic-bezier(0.32, 0.72, 0, 1)', // iOS 风格的快速减速曲线
 };
 
@@ -60,11 +65,6 @@ export function shouldMoveParentPage({
 
 const REDUCED_MOTION_DURATION = 200;
 const REDUCED_MOTION_EASING = 'cubic-bezier(0.23, 1, 0.32, 1)';
-
-// 可选配置方案（可以试试这些）:
-// 1. iOS 原生风格: duration: 350, easing: 'cubic-bezier(0.36, 0, 0.66, -0.56)'
-// 2. 更舒缓: duration: 400, easing: 'cubic-bezier(0.4, 0, 0.2, 1)'
-// 3. 弹性感: duration: 400, easing: 'cubic-bezier(0.175, 0.885, 0.32, 1.275)'
 
 let skipNextChildExitTransition = false;
 let skipNextParentExitTransition = false;
@@ -243,13 +243,32 @@ export function getChildPageStyle(
   };
 }
 
+/** 详情页既能从右侧进入，也能在子页打开时退到左侧。 */
+export function getStackedPageStyle(isVisible: boolean, isCovered: boolean) {
+  const child = getChildPageStyle(isVisible);
+  if (!isVisible) return child;
+  const parent = getParentPageStyle(isCovered);
+  return {
+    ...child,
+    ...parent,
+    transition: parent.transition === 'none' ? 'none' : child.transition,
+  };
+}
+
 export function usePageTransitionState(
   isOpen: boolean,
-  duration = IOS_TRANSITION_CONFIG.duration
+  duration = IOS_TRANSITION_CONFIG.duration,
+  onExitComplete?: () => void
 ) {
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isVisible, setIsVisible] = useState(false);
   const skipExitRef = useRef(false);
+  const wasOpen = useRef(isOpen);
+  const finishExit = useEffectEvent(() => {
+    wasOpen.current = false;
+    setShouldRender(false);
+    onExitComplete?.();
+  });
 
   const skipNextExitAnimation = useCallback(() => {
     skipExitRef.current = true;
@@ -263,6 +282,7 @@ export function usePageTransitionState(
     let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
     if (isOpen) {
+      wasOpen.current = true;
       skipExitRef.current = false;
       setShouldRender(true);
       firstFrame = requestAnimationFrame(() => {
@@ -270,15 +290,13 @@ export function usePageTransitionState(
           setIsVisible(true);
         });
       });
-    } else if (skipExitRef.current) {
+    } else if (wasOpen.current && skipExitRef.current) {
       skipExitRef.current = false;
       setIsVisible(false);
-      setShouldRender(false);
-    } else {
+      finishExit();
+    } else if (wasOpen.current) {
       setIsVisible(false);
-      closeTimer = setTimeout(() => {
-        setShouldRender(false);
-      }, duration);
+      closeTimer = setTimeout(finishExit, duration);
     }
 
     return () => {

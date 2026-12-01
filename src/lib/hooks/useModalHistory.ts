@@ -203,12 +203,6 @@ export function useMultiStepModalHistory(
   const onStepChangeRef = useRef(onStepChange);
   // prevStepRef 初始化为 0，这样可以正确检测初始 step
   const prevStepRef = useRef(0);
-  // 跟踪是否已打开过
-  const wasOpenRef = useRef(false);
-  // 标记是否是通过 popstate 关闭的
-  const closedByPopstateRef = useRef(false);
-  // 跟踪是否已完成初始化
-  const isInitializedRef = useRef(false);
 
   // 更新 ref
   useEffect(() => {
@@ -219,9 +213,6 @@ export function useMultiStepModalHistory(
   // 处理打开/关闭和步骤变化
   useEffect(() => {
     if (isOpen) {
-      wasOpenRef.current = true;
-      closedByPopstateRef.current = false;
-
       const prevStep = prevStepRef.current;
 
       // 步骤增加时，逐步补齐历史栈。
@@ -234,42 +225,25 @@ export function useMultiStepModalHistory(
             id,
             nextStep,
             newStep => onStepChangeRef.current(newStep),
-            event => {
-              closedByPopstateRef.current = true;
-              onCloseRef.current(event);
-            }
+            event => onCloseRef.current(event)
           );
         }
       }
 
       prevStepRef.current = step;
-      isInitializedRef.current = true;
     } else {
-      // isOpen 变为 false
-      if (wasOpenRef.current && !closedByPopstateRef.current) {
-        // isOpen 从 true 变为 false，且不是通过 popstate 关闭的
-        // 检查是否还有相关的历史条目（可能已经被 closeAllByPrefix 清理了）
-        if (modalHistory.isOpen(id)) {
-          modalHistory.closeAllByPrefix(id);
-        }
-      }
-      // 重置状态
-      wasOpenRef.current = false;
+      if (prevStepRef.current > 0) modalHistory.closeAllByPrefix(id);
       prevStepRef.current = 0;
-      isInitializedRef.current = false;
     }
   }, [id, isOpen, step]);
 
   // 更新回调引用（确保历史栈中的回调始终是最新的）
   useEffect(() => {
-    if (!isOpen || !isInitializedRef.current) return;
+    if (!isOpen) return;
 
     modalHistory.updateTopCallbacks(
       newStep => onStepChangeRef.current(newStep),
-      event => {
-        closedByPopstateRef.current = true;
-        onCloseRef.current(event);
-      }
+      event => onCloseRef.current(event)
     );
   }, [isOpen]);
 }

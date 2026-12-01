@@ -189,7 +189,7 @@ const BeanPrintModal: React.FC<BeanPrintModalProps> = ({
           {/* 顶部栏 */}
           <div
             className={`sticky top-0 z-10 flex items-center justify-between bg-neutral-50 px-4 py-3 dark:bg-neutral-900 ${
-              isMediumScreen ? 'rounded-t-3xl pt-3' : 'pt-safe-top'
+              isMediumScreen ? 'rounded-t-3xl pt-3' : ''
             }`}
           >
             <button
@@ -215,9 +215,7 @@ const BeanPrintModal: React.FC<BeanPrintModalProps> = ({
 
           {/* 内容 */}
           <div
-            className={`flex-1 overflow-y-auto ${
-              isMediumScreen ? 'pb-4' : 'pb-safe-bottom'
-            }`}
+            className={`flex-1 overflow-y-auto ${isMediumScreen ? 'pb-4' : ''}`}
           >
             <div className="space-y-4 p-4">
               <SizeSettings

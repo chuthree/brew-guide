@@ -2,57 +2,16 @@
 
 import React, {
   useState,
-  useEffect,
   useCallback,
   useRef,
   forwardRef,
   useImperativeHandle,
 } from 'react';
 import { Drawer } from 'vaul';
-import { motion, AnimatePresence, Transition } from 'framer-motion';
 import { useModalHistory } from '@/lib/hooks/useModalHistory';
 import { useThemeColor } from '@/lib/hooks/useThemeColor';
-
-/**
- * Tailwind md 断点的像素值 (768px)
- */
-export const MD_BREAKPOINT = 768;
-
-/**
- * 统一动画规范
- * 基于 CSS transition 标准: 0.2s ease
- */
-export const MODAL_TRANSITION: Transition = {
-  duration: 0.2,
-  ease: [0.25, 0.1, 0.25, 1.0],
-};
-
-/**
- * Hook: 监听是否为中等及以上屏幕 (md+)
- */
-export function useIsMediumScreen(): boolean {
-  const [isMedium, setIsMedium] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.innerWidth >= MD_BREAKPOINT;
-  });
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia(`(min-width: ${MD_BREAKPOINT}px)`);
-
-    const handleChange = (e: MediaQueryListEvent) => {
-      setIsMedium(e.matches);
-    };
-
-    // 设置初始值
-    setIsMedium(mediaQuery.matches);
-
-    // 监听变化
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
-
-  return isMedium;
-}
+import { useIsDesktopLayout } from '@/lib/navigation/pageTransition';
+import AdaptiveModal, { type AdaptiveModalHandle } from './AdaptiveModal';
 
 export interface ResponsiveModalProps {
   /** 控制模态框是否打开 */
@@ -139,8 +98,9 @@ const ResponsiveModal = forwardRef<ResponsiveModalHandle, ResponsiveModalProps>(
     },
     ref
   ) => {
-    const isMediumScreen = useIsMediumScreen();
+    const isMediumScreen = useIsDesktopLayout();
     const contentRef = useRef<HTMLDivElement>(null);
+    const fullscreenRef = useRef<AdaptiveModalHandle>(null);
 
     // 生成稳定的唯一 ID（如果未提供 historyId）
     const [autoId] = useState(
@@ -153,7 +113,8 @@ const ResponsiveModal = forwardRef<ResponsiveModalHandle, ResponsiveModalProps>(
     useImperativeHandle(
       ref,
       () => ({
-        getContentRef: () => contentRef.current,
+        getContentRef: () =>
+          fullscreenRef.current?.getContentRef() ?? contentRef.current,
       }),
       []
     );
@@ -169,6 +130,7 @@ const ResponsiveModal = forwardRef<ResponsiveModalHandle, ResponsiveModalProps>(
       id: modalId,
       isOpen,
       onClose,
+      skipPageExitTransitionOnHistory: !isMediumScreen,
     });
 
     // 处理 Drawer 打开状态变化
@@ -238,41 +200,16 @@ const ResponsiveModal = forwardRef<ResponsiveModalHandle, ResponsiveModalProps>(
 
     // 小屏幕：全屏模态框模式
     return (
-      <AnimatePresence onExitComplete={onExitComplete}>
-        {isOpen && (
-          <>
-            {/* 背景遮罩 */}
-            {showOverlay && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={MODAL_TRANSITION}
-                className="fixed inset-0 z-50 bg-black/50"
-                onClick={onClose}
-              />
-            )}
-
-            {/* 全屏内容 */}
-            <motion.div
-              ref={contentRef}
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{
-                type: 'spring',
-                damping: 30,
-                stiffness: 300,
-              }}
-              className={`fixed inset-0 z-50 flex flex-col bg-neutral-50 dark:bg-neutral-900 ${className}`}
-            >
-              {typeof children === 'function'
-                ? children({ isMediumScreen: false })
-                : children}
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      <AdaptiveModal
+        ref={fullscreenRef}
+        historyId={null}
+        isOpen={isOpen}
+        onClose={onClose}
+        onExitComplete={onExitComplete}
+        className={className}
+      >
+        {children}
+      </AdaptiveModal>
     );
   }
 );

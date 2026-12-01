@@ -393,6 +393,10 @@ const AppModals: React.FC<AppModalsProps> = ({
   setImageViewerData,
 }) => {
   const [showProviderSettings, setShowProviderSettings] = React.useState(false);
+  const clearNoteEditor = React.useCallback(
+    () => setBrewingNoteEditData(null),
+    [setBrewingNoteEditData]
+  );
 
   const closeProviderSettings = React.useCallback(
     () => setShowProviderSettings(false),
@@ -817,6 +821,7 @@ const AppModals: React.FC<AppModalsProps> = ({
       {!isLargeScreen && (
         <BeanDetailModal
           isOpen={beanDetailOpen}
+          isCovered={brewingNoteEditOpen}
           bean={beanDetailData}
           onClose={() => {
             setBeanDetailOpen(false);
@@ -996,10 +1001,8 @@ const AppModals: React.FC<AppModalsProps> = ({
         showModal={brewingNoteEditOpen}
         initialData={brewingNoteEditData}
         onSave={handleSaveBrewingNoteEdit}
-        onClose={() => {
-          setBrewingNoteEditOpen(false);
-          setBrewingNoteEditData(null);
-        }}
+        onClose={() => setBrewingNoteEditOpen(false)}
+        onExitComplete={clearNoteEditor}
         settings={settings}
       />
 
@@ -1007,6 +1010,7 @@ const AppModals: React.FC<AppModalsProps> = ({
       {!isLargeScreen && noteDetailData && (
         <NoteDetailModal
           isOpen={noteDetailOpen}
+          isCovered={brewingNoteEditOpen}
           note={noteDetailData.note}
           onClose={() => setNoteDetailOpen(false)}
           equipmentName={noteDetailData.equipmentName}

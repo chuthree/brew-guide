@@ -15,6 +15,7 @@ export const BEAN_TYPES = [
 
 export interface BeanDetailModalProps {
   isOpen: boolean;
+  isCovered?: boolean;
   bean: CoffeeBean | null;
   onClose: () => void;
   onCreateNoteFromBean?: (bean: CoffeeBean) => void;

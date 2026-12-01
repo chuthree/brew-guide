@@ -176,8 +176,8 @@ const NoteSteppedFormModal: React.FC<NoteSteppedFormModalProps> = ({
   return (
     <AdaptiveModal
       isOpen={showForm}
+      historyId={null}
       onClose={onClose}
-      historyId="note-stepped-form"
       onExitComplete={handleExitComplete}
       drawerMaxWidth="448px"
       drawerHeight="90vh"

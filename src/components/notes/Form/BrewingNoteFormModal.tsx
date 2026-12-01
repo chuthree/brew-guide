@@ -43,6 +43,11 @@ import {
   resolveFormNoteSelection,
 } from './noteCatalogSelection';
 import { deriveNavigationSettings } from '@/lib/navigation/navigationSettings';
+import type { ModalCloseEvent } from '@/lib/navigation/modalHistory';
+import {
+  isLargeScreen,
+  skipNextPageExitTransition,
+} from '@/lib/navigation/pageTransition';
 import {
   clearBrewingNoteDraftSession,
   createBrewingNoteDraftSession,
@@ -204,7 +209,9 @@ const BrewingNoteFormModal: React.FC<BrewingNoteFormModalProps> = ({
     useState<BrewingNoteDraftSession>(buildBaseSession);
   const [draftSession, setDraftSession] =
     useState<BrewingNoteDraftSession>(buildBaseSession);
-  const historyCloseRequestRef = useRef<() => void>(() => {});
+  const historyCloseRequestRef = useRef<(event: ModalCloseEvent) => void>(
+    () => {}
+  );
   const latestDraftSessionRef = useRef(draftSession);
   const latestHasDraftRecordContentRef = useRef(false);
   const shouldAutoPersistRef = useRef(true);
@@ -429,20 +436,25 @@ const BrewingNoteFormModal: React.FC<BrewingNoteFormModalProps> = ({
     [onClose]
   );
 
-  const handleHistoryCloseRequest = useCallback(() => {
-    if (hasDraftRecordContent) {
-      modalHistory.pushStep(
-        'note-stepped-form',
-        boundedCurrentStep + 1,
-        step => setDraftStep(() => step - 1),
-        () => historyCloseRequestRef.current()
-      );
-      setIsExitDrawerOpen(true);
-      return;
-    }
+  const handleHistoryCloseRequest = useCallback(
+    (event: ModalCloseEvent) => {
+      if (hasDraftRecordContent) {
+        modalHistory.pushStep(
+          'note-stepped-form',
+          boundedCurrentStep + 1,
+          step => setDraftStep(() => step - 1),
+          event => historyCloseRequestRef.current(event)
+        );
+        setIsExitDrawerOpen(true);
+        return;
+      }
 
-    closeModal();
-  }, [boundedCurrentStep, closeModal, hasDraftRecordContent, setDraftStep]);
+      if (event.source === 'history' && !isLargeScreen())
+        skipNextPageExitTransition();
+      closeModal();
+    },
+    [boundedCurrentStep, closeModal, hasDraftRecordContent, setDraftStep]
+  );
 
   useEffect(() => {
     historyCloseRequestRef.current = handleHistoryCloseRequest;

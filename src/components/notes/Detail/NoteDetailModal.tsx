@@ -19,7 +19,7 @@ import ActionMenu from '@/components/coffee-bean/ui/action-menu';
 import { copyBrewingNote } from '../Form/copyBrewingNote';
 import { useFlavorDimensions } from '@/lib/hooks/useFlavorDimensions';
 import {
-  getChildPageStyle,
+  getStackedPageStyle,
   usePageTransitionState,
   useIsLargeScreen,
 } from '@/lib/navigation/pageTransition';
@@ -192,6 +192,7 @@ const BeanTitleLink: React.FC<BeanTitleLinkProps> = ({
 
 interface NoteDetailModalProps {
   isOpen: boolean;
+  isCovered?: boolean;
   note: BrewingNote | null;
   onClose: () => void;
   equipmentName?: string;
@@ -205,6 +206,7 @@ interface NoteDetailModalProps {
 
 const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
   isOpen: open,
+  isCovered = false,
   note: initialNote,
   onClose,
   equipmentName: _equipmentName = '',
@@ -811,7 +813,9 @@ const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
         className={`flex flex-col overflow-hidden bg-neutral-50 dark:bg-neutral-900 ${
           isLargeScreen ? 'h-full w-full' : 'fixed inset-0 mx-auto'
         }`}
-        style={isLargeScreen ? undefined : getChildPageStyle(isVisible)}
+        style={
+          isLargeScreen ? undefined : getStackedPageStyle(isVisible, isCovered)
+        }
       >
         {/* 顶部按钮栏 */}
         <div className="pt-safe-top sticky top-0 z-20 flex items-center gap-3 bg-neutral-50 p-4 dark:bg-neutral-900">

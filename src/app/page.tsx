@@ -564,6 +564,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
 
   // 笔记编辑模态框状态
   const [brewingNoteEditOpen, setBrewingNoteEditOpen] = useState(false);
+  const [showNoteFormModal, setShowNoteFormModal] = useState(false);
   const [brewingNoteEditData, setBrewingNoteEditData] =
     useState<BrewingNote | null>(null);
 
@@ -754,16 +755,11 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
   const [imageViewerData, setImageViewerData] =
     useState<ImageViewerPayload | null>(null);
 
-  // 计算是否有任何模态框打开（Settings、子设置、咖啡豆详情、笔记详情）
-  // 注意：咖啡豆导入是 ActionDrawer 抽屉式组件，不需要触发主页面转场动画
-  // 注意：brewingNoteEditOpen 使用 ResponsiveModal，自己管理动画和历史栈
-  const hasAnyModalOpen =
-    isSettingsOpen || hasSubSettingsOpen || beanDetailOpen || noteDetailOpen;
-
-  // 其他模态框（设置页等）- 在大屏幕时仍然是全屏覆盖，主页面需要动画
-  // 注意：brewingNoteEditOpen 使用 ResponsiveModal，自己管理动画，不需要触发主页面转场
   const hasOverlayModalOpen = isSettingsOpen || hasSubSettingsOpen;
   const hasContentDetailOpen = beanDetailOpen || noteDetailOpen;
+  const hasNoteFormOpen = showNoteFormModal || brewingNoteEditOpen;
+  const hasAnyModalOpen =
+    hasOverlayModalOpen || hasContentDetailOpen || hasNoteFormOpen;
 
   // 自动跳转到笔记的状态
   const [hasAutoNavigatedToNotes, setHasAutoNavigatedToNotes] = useState(false);
@@ -3211,7 +3207,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     onClose: handleBackClick,
   });
 
-  const [showNoteFormModal, setShowNoteFormModal] = useState(false);
   const [noteFormDraftSource, setNoteFormDraftSource] = useState<
     'blank' | 'prefilled'
   >('blank');
@@ -3307,7 +3302,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
           });
         }
         setBrewingNoteEditOpen(false);
-        setBrewingNoteEditData(null);
         if (isNewNote && !noteToSave.source) handleNewBrewingNote();
 
         // 显示成功提示（事件触发已在 store 中自动完成）
@@ -3739,7 +3733,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     };
   }, []);
 
-  // 监听笔记编辑模态框的打开/关闭事件
+  // 接收笔记列表和复制笔记发出的编辑请求。
   React.useEffect(() => {
     const handleBrewingNoteEditOpened = (e: Event) => {
       const customEvent = e as CustomEvent<{
@@ -3752,27 +3746,15 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
       void openNoteEditor(customEvent.detail.data);
     };
 
-    const handleBrewingNoteEditClosing = () => {
-      setBrewingNoteEditOpen(false);
-    };
-
     window.addEventListener(
       'brewingNoteEditOpened',
       handleBrewingNoteEditOpened as EventListener
-    );
-    window.addEventListener(
-      'brewingNoteEditClosing',
-      handleBrewingNoteEditClosing
     );
 
     return () => {
       window.removeEventListener(
         'brewingNoteEditOpened',
         handleBrewingNoteEditOpened as EventListener
-      );
-      window.removeEventListener(
-        'brewingNoteEditClosing',
-        handleBrewingNoteEditClosing
       );
     };
   }, [openNoteEditor]);
@@ -3936,7 +3918,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
               shouldMoveParentPage({
                 isLargeScreen,
                 hasOverlayModalOpen,
-                hasContentDetailOpen,
+                hasContentDetailOpen: hasContentDetailOpen || hasNoteFormOpen,
                 isContentDetailPending,
               })
             ),

@@ -24,7 +24,7 @@ import { useBrewingNoteStore } from '@/lib/stores/brewingNoteStore';
 import { useCustomEquipmentStore } from '@/lib/stores/customEquipmentStore';
 import { RoastingManager } from '@/lib/managers/roastingManager';
 import {
-  getChildPageStyle,
+  getStackedPageStyle,
   usePageTransitionState,
   useIsLargeScreen,
 } from '@/lib/navigation/pageTransition';
@@ -82,6 +82,7 @@ const BeanRatingModal = dynamic(
 
 const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
   isOpen: open,
+  isCovered = false,
   bean: propBean,
   onClose,
   onCreateNoteFromBean,
@@ -795,7 +796,14 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
         className={`flex flex-col overflow-hidden bg-neutral-50 dark:bg-neutral-900 ${
           isLargeScreen ? 'h-full w-full' : 'fixed inset-0 mx-auto'
         }`}
-        style={isLargeScreen ? undefined : getChildPageStyle(isVisible)}
+        style={
+          isLargeScreen
+            ? undefined
+            : getStackedPageStyle(
+                isVisible,
+                isCovered || (printEnabled && printModalOpen)
+              )
+        }
       >
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <div className="absolute inset-0 flex min-h-0 flex-col bg-neutral-50 dark:bg-neutral-900">
