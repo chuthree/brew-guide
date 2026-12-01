@@ -541,20 +541,28 @@ export const dbUtils = {
   async migrateCoffeeBeanImages(): Promise<void> {
     try {
       let migratedBeanCount = 0;
-      let imageRecordCount = 0;
 
-      await db.transaction(
-        'rw',
-        db.coffeeBeans,
-        db.coffeeBeanImages,
-        db.coffeeBeanImageThumbnails,
-        async () => {
-          await db.coffeeBeans.each(async bean => {
-            const split = splitCoffeeBeanImages(bean);
-            if (!split.imageRecord) {
-              return;
-            }
+      const beanIds = (await db.coffeeBeans.toCollection().primaryKeys()).map(
+        String
+      );
 
+      for (const beanId of beanIds) {
+        const bean = await db.coffeeBeans.get(beanId);
+        if (!bean) {
+          continue;
+        }
+
+        const split = splitCoffeeBeanImages(bean);
+        if (!split.imageRecord) {
+          continue;
+        }
+
+        await db.transaction(
+          'rw',
+          db.coffeeBeans,
+          db.coffeeBeanImages,
+          db.coffeeBeanImageThumbnails,
+          async () => {
             const existingRecord = await db.coffeeBeanImages.get(bean.id);
             const imageThumbnail = getUsableCoffeeBeanThumbnail(
               existingRecord?.imageThumbnail
@@ -563,7 +571,7 @@ export const dbUtils = {
               existingRecord?.backImageThumbnail
             );
             await db.coffeeBeanImages.put({
-              ...split.imageRecord,
+              ...split.imageRecord!,
               imageThumbnail,
               backImageThumbnail,
             });
@@ -576,14 +584,13 @@ export const dbUtils = {
               });
             }
             await db.coffeeBeans.put(split.bean);
-            migratedBeanCount += 1;
-          });
-
-          imageRecordCount = await db.coffeeBeanImages.count();
-        }
-      );
+          }
+        );
+        migratedBeanCount += 1;
+      }
 
       if (migratedBeanCount > 0) {
+        const imageRecordCount = await db.coffeeBeanImages.count();
         console.warn(
           `已拆分 ${migratedBeanCount} 条咖啡豆图片记录，当前图片记录 ${imageRecordCount} 条`
         );

@@ -18,17 +18,14 @@ import type {
 import { LayoutSettings as _LayoutSettings } from '@/components/brewing/Timer/Settings';
 import {
   appSettingsRepository,
+  backendDataMaintenance,
   brewingNoteImageRepository,
-  brewingNotePersistence,
   brewingNoteRepository,
   coffeeBeanImageRepository,
-  coffeeBeanPersistence,
   coffeeBeanRepository,
   customEquipmentRepository,
   customMethodRepository,
   grinderRepository,
-  legacySettingsRepository,
-  offlineQueueRepository,
   imageSourcePayloadValidator,
   dataImportPersistence,
 } from '@/lib/data/repositories';
@@ -847,15 +844,8 @@ export const DataManager = {
         const storage = await getStorage();
         await markExpectedCoreDataMutation('reset-all-data');
 
-        // 清除所有 IndexedDB 数据
-        await offlineQueueRepository.clear();
-        await brewingNotePersistence.clearWithImages();
-        await coffeeBeanPersistence.clearWithImages();
-        await customEquipmentRepository.clear();
-        await customMethodRepository.clear();
-        await grinderRepository.clear();
-        await appSettingsRepository.clear();
-        await legacySettingsRepository.clear();
+        // 清除后端持久化数据（Dexie 全表含操作日志 / SQLite 单事务含图片对象）
+        await backendDataMaintenance.clearAllData();
         if (hasDesktopMcp) {
           const { clearMcpLocalHistory } = await import('@/lib/mcp/storage');
           await clearMcpLocalHistory();

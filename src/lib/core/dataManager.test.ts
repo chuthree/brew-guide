@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => {
     replaceGrinders: vi.fn((_records: unknown) => Promise.resolve()),
     exportCoffeeBeansWithImages: vi.fn(() => Promise.resolve([])),
     exportBrewingNotesWithImages: vi.fn(() => Promise.resolve([])),
+    clearAllBackendData: vi.fn(() => Promise.resolve()),
     clearLegacySettings: vi.fn(() => Promise.resolve()),
     clearCustomEquipments: vi.fn(() => Promise.resolve()),
     clearCustomMethods: vi.fn(() => Promise.resolve()),
@@ -136,6 +137,9 @@ vi.mock('@/lib/app/dataIntegrity', () => ({
 
 
 vi.mock('@/lib/data/repositories', () => ({
+  backendDataMaintenance: {
+    clearAllData: mocks.clearAllBackendData,
+  },
   dataImportPersistence: {
     importData: async (
       plan: import('@/lib/data/importData').DataImportPlan
@@ -550,11 +554,10 @@ describe('DataManager.resetAllData', () => {
     vi.clearAllMocks();
   });
 
-  it('clears legacy settings separately from appSettings', async () => {
+  it('delegates backend reset to backendDataMaintenance.clearAllData', async () => {
     const result = await DataManager.resetAllData();
 
     expect(result.success).toBe(true);
-    expect(mocks.clearLegacySettings).toHaveBeenCalledOnce();
-    expect(mocks.clearAppSettings).toHaveBeenCalledOnce();
+    expect(mocks.clearAllBackendData).toHaveBeenCalledOnce();
   });
 });
