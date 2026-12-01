@@ -1,16 +1,20 @@
 'use client';
 
-import { REPLAY_TITLE, REVIEW_YEAR } from '../constants';
+import { getReplayTitle } from '../constants';
 
 import React, { useState, useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import type { ScreenProps } from '../types';
 
+interface WelcomeScreenProps extends ScreenProps {
+  year: number;
+}
+
 /**
  * 欢迎介绍屏幕 - 点击后开始动画，带动态模糊滑出效果
  */
-const WelcomeScreen: React.FC<ScreenProps> = ({ onComplete }) => {
+const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ year, onComplete }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -133,7 +137,7 @@ const WelcomeScreen: React.FC<ScreenProps> = ({ onComplete }) => {
             willChange: 'transform, opacity',
           }}
         >
-          {REPLAY_TITLE}
+          {getReplayTitle(year)}
         </div>
       </div>
 
@@ -149,7 +153,7 @@ const WelcomeScreen: React.FC<ScreenProps> = ({ onComplete }) => {
         <div className="flex flex-col items-center gap-2 text-center">
           <span className="text-xl font-medium text-white/90">回顾这一年</span>
           <span className="text-base leading-relaxed text-white/90">
-            从你的记录中，回顾一下 {REVIEW_YEAR} 年
+            从你的记录中，回顾一下 {year} 年
             <br />
             看看买了哪些好豆，喜好是什么。
           </span>

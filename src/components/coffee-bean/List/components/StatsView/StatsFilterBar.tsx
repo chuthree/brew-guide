@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { REVIEW_YEAR } from './YearlyReview/constants';
-import { useYearlyReviewAvailable } from './YearlyReview/availability';
+import React, { useCallback, useState } from 'react';
+import { useAvailableReviewYears } from './YearlyReview/availability';
 import YearlyReviewDrawer from './YearlyReview/YearlyReviewDrawer';
 import { differenceInCalendarDays } from 'date-fns/differenceInCalendarDays';
 import TabButton from '@/components/common/ui/TabButton';
@@ -120,12 +119,16 @@ const StatsFilterBar: React.FC<StatsFilterBarProps> = ({
   } = useFilterPanel();
   const navigationSwipeHandlers = useNavigationSwipe(navigationSwipeControl);
   const now = new Date();
-  const reviewAvailable = useYearlyReviewAvailable();
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const openReview = () => {
-    setFilterOpen(false);
-    setReviewOpen(true);
-  };
+  const availableReviewYears = useAvailableReviewYears();
+  const [openReviewYear, setOpenReviewYear] = useState<number | null>(null);
+  const openReview = useCallback(
+    (year: number) => {
+      setFilterOpen(false);
+      setOpenReviewYear(year);
+    },
+    [setFilterOpen]
+  );
+  const closeReview = useCallback(() => setOpenReviewYear(null), []);
 
   return (
     <div
@@ -254,15 +257,32 @@ const StatsFilterBar: React.FC<StatsFilterBarProps> = ({
               ))}
             </div>
           </div>
-          {reviewAvailable && (
-            <FilterButton isActive={false} onClick={openReview}>
-              {REVIEW_YEAR} 年度回顾
-            </FilterButton>
+          {availableReviewYears.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                年度回顾
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {availableReviewYears.map(year => (
+                  <FilterButton
+                    key={year}
+                    isActive={false}
+                    onClick={() => openReview(year)}
+                  >
+                    {year} 年
+                  </FilterButton>
+                ))}
+              </div>
+            </div>
           )}
         </FilterPanel>
       </ListFilterBar>
-      {reviewAvailable && reviewOpen && (
-        <YearlyReviewDrawer isOpen onClose={() => setReviewOpen(false)} />
+      {openReviewYear !== null && (
+        <YearlyReviewDrawer
+          year={openReviewYear}
+          isOpen
+          onClose={closeReview}
+        />
       )}
     </div>
   );

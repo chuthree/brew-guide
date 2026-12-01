@@ -1,12 +1,13 @@
 'use client';
 
-import { REPLAY_TITLE } from '../../constants';
+import { getReplayTitle } from '../../constants';
 
 import React, { useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 
 interface SegmentTitleProps {
+  year: number;
   onComplete?: () => void;
   blurRef?: React.RefObject<SVGFEGaussianBlurElement | null>;
 }
@@ -14,7 +15,11 @@ interface SegmentTitleProps {
 /**
  * Segment 0: Replay 标题 - 底部位置
  */
-const SegmentTitle: React.FC<SegmentTitleProps> = ({ onComplete, blurRef }) => {
+const SegmentTitle: React.FC<SegmentTitleProps> = ({
+  year,
+  onComplete,
+  blurRef,
+}) => {
   const ref = useRef<HTMLDivElement>(null);
   const lastXRef = useRef<number>(0);
   const velocityRef = useRef<number>(0);
@@ -83,7 +88,7 @@ const SegmentTitle: React.FC<SegmentTitleProps> = ({ onComplete, blurRef }) => {
         willChange: 'transform, opacity',
       }}
     >
-      {REPLAY_TITLE}
+      {getReplayTitle(year)}
     </div>
   );
 };

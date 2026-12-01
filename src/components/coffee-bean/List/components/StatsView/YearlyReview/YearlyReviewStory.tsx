@@ -14,8 +14,7 @@ import { useGSAP } from '@gsap/react';
 
 import {
   TOTAL_SCREENS,
-  REVIEW_YEAR,
-  REPLAY_TITLE,
+  getReplayTitle,
   PROGRESS_SCREENS,
   WELCOME_THEME,
   SCREEN_THEMES,
@@ -23,6 +22,7 @@ import {
   REPORT_THEME,
   SCREEN_DURATIONS,
 } from './constants';
+import { filterBeansByYear, filterNotesByYear } from './availability';
 import { useColorTransition } from './hooks';
 import ScreenContent from './screens/ScreenContent';
 
@@ -30,16 +30,19 @@ import ScreenContent from './screens/ScreenContent';
 gsap.registerPlugin(useGSAP);
 
 interface StoryProps {
+  year: number;
   showWelcome: boolean;
   onReady: () => void;
   onClose: () => void;
 }
 
 export default function YearlyReviewStory({
+  year,
   showWelcome,
   onReady,
   onClose,
 }: StoryProps) {
+  const replayTitle = getReplayTitle(year);
   // 当前进度（0-2，对应 3 个屏幕）
   const [currentScreen, setCurrentScreen] = useState(0);
   // 滑动方向：1 = 向右/下一个，-1 = 向左/上一个
@@ -53,21 +56,12 @@ export default function YearlyReviewStory({
   const allBeans = useCoffeeBeanStore(state => state.beans);
   const allNotes = useBrewingNoteStore(state => state.notes);
   const beans = useMemo(
-    () =>
-      allBeans.filter(bean => {
-        const date =
-          bean.beanState === 'green' ? bean.purchaseDate : bean.roastDate;
-        return date?.slice(0, 4) === String(REVIEW_YEAR);
-      }),
-    [allBeans]
+    () => filterBeansByYear(allBeans, year),
+    [allBeans, year]
   );
   const notes = useMemo(
-    () =>
-      allNotes.filter(
-        note =>
-          !note.source && new Date(note.timestamp).getFullYear() === REVIEW_YEAR
-      ),
-    [allNotes]
+    () => filterNotesByYear(allNotes, year),
+    [allNotes, year]
   );
   const { imageIds, isLoaded } = useCoffeeBeanImageIdsState(
     beans.map(bean => bean.id),
@@ -206,7 +200,7 @@ export default function YearlyReviewStory({
                 transition={{ duration: 0.4, ease: 'easeOut', delay: 0.1 }}
               >
                 <span className="-ml-[0.05em] shrink-0 tracking-tight">
-                  {REPLAY_TITLE}
+                  {replayTitle}
                 </span>
                 <span className="-mr-[0.05em] truncate tracking-tight">
                   @{username}
@@ -220,6 +214,7 @@ export default function YearlyReviewStory({
             <AnimatePresence mode="wait" custom={direction}>
               <ScreenContent
                 key={hasStarted ? currentScreen : 'welcome'}
+                year={year}
                 screenIndex={currentScreen}
                 direction={direction}
                 hasStarted={hasStarted}

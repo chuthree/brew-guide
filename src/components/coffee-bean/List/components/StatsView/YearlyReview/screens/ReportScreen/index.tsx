@@ -2,7 +2,7 @@
 
 import { rankBeanCategories } from '../../categoryStats';
 
-import React, { useRef, useState, useEffect, useMemo } from 'react';
+import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import type { ScreenProps } from '../../types';
@@ -11,16 +11,15 @@ import { generateYearlyReportStream } from '@/lib/api/yearlyReport';
 import { Storage } from '@/lib/core/storage';
 import { showErrorReport } from '@/lib/feedback/errorReport';
 import { getEquipmentNameById } from '@/lib/utils/equipmentUtils';
-import { REVIEW_YEAR } from '../../constants';
 import { parseNum } from '@/lib/statistics/recordMetrics';
 import { useSettingsStore } from '@/lib/stores/settingsStore';
 import type { CoffeeBean } from '@/types/app';
 import type { BrewingNote } from '@/lib/core/config';
 import { getRoasterName } from '@/lib/utils/beanVarietyUtils';
+import { buildLocalYearlyReport } from './localReport';
 
 // 每日生成次数限制
 const DAILY_LIMIT = 5;
-const REPORT_KEY = `yearlyReport-${REVIEW_YEAR}`;
 const USAGE_STORAGE_KEY = 'yearlyReportDailyUsage';
 
 interface DailyUsage {
@@ -70,19 +69,22 @@ const incrementDailyUsage = async (): Promise<number> => {
 };
 
 interface ReportScreenProps extends ScreenProps {
+  year: number;
   beans: CoffeeBean[];
   notes: BrewingNote[];
   onReplay?: () => void;
 }
 
 /**
- * 年度报告屏幕 - 简洁纯文本风格，支持流式显示
+ * 年度报告屏幕 - 简洁纯文本风格，支持流式显示与本地兜底
  */
 const ReportScreen: React.FC<ReportScreenProps> = ({
+  year,
   beans,
   notes,
   onReplay,
 }) => {
+  const reportKey = `yearlyReport-${year}`;
   const containerRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -93,7 +95,6 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
   const [reportText, setReportText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isComplete, setIsComplete] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   // 新增：今日已使用次数
   const [dailyUsed, setDailyUsed] = useState(0);
@@ -231,61 +232,70 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
   // 防止重复请求
   const hasRequestedRef = useRef(false);
 
-  // 生成新报告的函数
-  const generateNewReport = async (name: string) => {
-    setIsGenerating(true);
-    setIsLoading(true);
-    setError(null);
-    setReportText('');
-    setIsComplete(false);
-
-    let fullText = '';
-
-    try {
-      await generateYearlyReportStream(
-        name,
-        REVIEW_YEAR,
-        stats,
-        // onChunk: 每收到一个文本块就追加
-        chunk => {
-          fullText += chunk;
-          setReportText(prev => prev + chunk);
-          setIsLoading(false);
-        },
-        // onComplete: 保存到本地
-        async () => {
-          if (!fullText.trim()) throw new Error('未收到报告内容，请重试');
-          try {
-            await Storage.set(
-              REPORT_KEY,
-              JSON.stringify({ username: name, content: fullText })
-            );
-          } catch (error) {
-            showErrorReport({
-              title: '年度报告保存失败',
-              source: 'yearly-review.save',
-              error,
-            });
-          }
-          setDailyUsed(await incrementDailyUsage());
-          setIsLoading(false);
-          setIsComplete(true);
-          setIsGenerating(false);
-        },
-        // onError
-        err => {
-          setError(err.message);
-          setIsLoading(false);
-          setIsGenerating(false);
-        }
-      );
-    } catch (e) {
-      console.error('生成年度报告失败:', e);
-      setError(e instanceof Error ? e.message : '生成报告失败，请稍后重试');
+  // 应用本地兜底报告
+  const applyLocalFallbackReport = useCallback(
+    (name: string) => {
+      setReportText(buildLocalYearlyReport(name, year, stats));
       setIsLoading(false);
+      setIsComplete(true);
       setIsGenerating(false);
-    }
-  };
+    },
+    [year, stats]
+  );
+
+  // 生成新报告的函数
+  const generateNewReport = useCallback(
+    async (name: string) => {
+      setIsGenerating(true);
+      setIsLoading(true);
+      setReportText('');
+      setIsComplete(false);
+
+      let fullText = '';
+
+      try {
+        await generateYearlyReportStream(
+          name,
+          year,
+          stats,
+          // onChunk: 每收到一个文本块就追加
+          chunk => {
+            fullText += chunk;
+            setReportText(prev => prev + chunk);
+            setIsLoading(false);
+          },
+          // onComplete: 保存到本地
+          async () => {
+            if (!fullText.trim()) throw new Error('未收到报告内容，请重试');
+            try {
+              await Storage.set(
+                reportKey,
+                JSON.stringify({ username: name, content: fullText })
+              );
+            } catch (error) {
+              showErrorReport({
+                title: '年度报告保存失败',
+                source: 'yearly-review.save',
+                error,
+              });
+            }
+            setDailyUsed(await incrementDailyUsage());
+            setIsLoading(false);
+            setIsComplete(true);
+            setIsGenerating(false);
+          },
+          // onError: 在线接口不可用时平滑降级到本地报告
+          () => {
+            applyLocalFallbackReport(name);
+          }
+        );
+      } catch (e) {
+        console.error('生成年度报告失败，已切换为本地报告:', e);
+        applyLocalFallbackReport(name);
+      }
+    },
+    [year, stats, reportKey, applyLocalFallbackReport]
+  );
 
   // 获取用户名并加载报告
   useEffect(() => {
@@ -295,25 +305,24 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
 
     const loadReportData = async () => {
       setIsLoading(true);
-      setError(null);
       setReportText('');
 
-      try {
-        // 从 settingsStore 获取用户名
-        let name = '咖啡爱好者';
-        const settings = useSettingsStore.getState().settings;
-        const userName = settings.username?.trim();
-        if (userName) {
-          name = userName;
-          setUsername(name);
-        }
+      // 从 settingsStore 获取用户名
+      let name = '咖啡爱好者';
+      const settings = useSettingsStore.getState().settings;
+      const userName = settings.username?.trim();
+      if (userName) {
+        name = userName;
+        setUsername(name);
+      }
 
+      try {
         // 获取今日已使用次数
         const used = await getDailyUsage();
         setDailyUsed(used);
 
         // 先检查本地是否有已保存的报告
-        const stored = await Storage.get(REPORT_KEY);
+        const stored = await Storage.get(reportKey);
         const existingReport = stored ? JSON.parse(stored) : null;
 
         if (
@@ -326,20 +335,18 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
           setIsLoading(false);
           setIsComplete(true);
         } else if (used >= DAILY_LIMIT) {
-          setError('今日生成次数已用完');
-          setIsLoading(false);
+          applyLocalFallbackReport(name);
         } else {
           await generateNewReport(name);
         }
       } catch (e) {
-        console.error('加载报告失败:', e);
-        setError(e instanceof Error ? e.message : '加载报告失败，请稍后重试');
-        setIsLoading(false);
+        console.error('加载报告失败，已切换为本地报告:', e);
+        applyLocalFallbackReport(name);
       }
     };
 
     loadReportData();
-  }, [stats]);
+  }, [reportKey, applyLocalFallbackReport, generateNewReport]);
 
   // 处理分享按钮点击
   const handleShare = async () => {
@@ -374,7 +381,7 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
       const titleDiv = document.createElement('div');
       titleDiv.style.cssText =
         'font-size: 20px; font-weight: 500; color: #262626;';
-      titleDiv.textContent = `${REVIEW_YEAR} 年度咖啡报告`;
+      titleDiv.textContent = `${year} 年度咖啡报告`;
       header.appendChild(titleDiv);
 
       tempContainer.appendChild(header);
@@ -438,10 +445,10 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
       // 分享图片
       const outcome = await TempFileManager.shareImageFile(
         imageData,
-        `yearly-report-${REVIEW_YEAR}`,
+        `yearly-report-${year}`,
         {
-          title: `${REVIEW_YEAR}年度咖啡报告`,
-          text: `我的${REVIEW_YEAR}年度咖啡报告`,
+          title: `${year}年度咖啡报告`,
+          text: `我的${year}年度咖啡报告`,
           dialogTitle: '分享年度咖啡报告',
         }
       );
@@ -552,7 +559,7 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
       >
         <div className="truncate text-sm text-neutral-500">@{username}</div>
         <h1 className="text-xl font-medium tracking-tight text-neutral-800">
-          {REVIEW_YEAR} 年度咖啡报告
+          {year} 年度咖啡报告
         </h1>
       </div>
 
@@ -562,19 +569,8 @@ const ReportScreen: React.FC<ReportScreenProps> = ({
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain wrap-anywhere"
         style={{ willChange: 'transform, opacity' }}
       >
-        {isLoading && !error && <p role="status">正在准备年度报告…</p>}
-        {error ? (
-          <div className="flex flex-col items-center justify-center gap-4 py-16">
-            <p className="text-sm text-red-500">{error}</p>
-            <button
-              onClick={handleRegenerate}
-              disabled={dailyUsed >= DAILY_LIMIT || isGenerating}
-              className="rounded-full bg-neutral-200 px-4 py-2 text-sm text-neutral-700 active:scale-95"
-            >
-              重试
-            </button>
-          </div>
-        ) : (
+        {isLoading && <p role="status">正在准备年度报告…</p>}
+        {!isLoading && (
           <div className="flex flex-col gap-5 text-neutral-700">
             {reportText
               .split('\n\n')

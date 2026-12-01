@@ -11,11 +11,16 @@ import SegmentWeight from './SegmentWeight';
 import SegmentGrid from './SegmentGrid';
 import SegmentCost from './SegmentCost';
 
+interface IntroScreenProps extends BeanScreenProps {
+  year: number;
+}
+
 /**
  * 第一屏：开场动画（Apple Music Replay 风格）
  * 分段展示，每段独立滑入滑出，不同位置
  */
-const IntroScreen: React.FC<BeanScreenProps> = ({
+const IntroScreen: React.FC<IntroScreenProps> = ({
+  year,
   beanImages,
   totalWeight,
   beans,
@@ -50,6 +55,7 @@ const IntroScreen: React.FC<BeanScreenProps> = ({
       {/* 根据当前段落显示对应内容 */}
       {currentSegment === 0 && (
         <SegmentTitle
+          year={year}
           onComplete={() => setCurrentSegment(1)}
           blurRef={blurRef}
         />

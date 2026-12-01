@@ -2,8 +2,6 @@
 
 import { favoriteRoaster, rankBeanCategories } from '../../categoryStats';
 
-import { REVIEW_YEAR } from '../../constants';
-
 import React, { useRef, useMemo } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -11,6 +9,7 @@ import type { CoffeeBean } from '@/types/app';
 import { useRoasterLogo } from '@/lib/stores/settingsStore';
 
 interface SummaryScreenProps {
+  year: number;
   beans: CoffeeBean[];
   onComplete?: () => void;
 }
@@ -21,7 +20,11 @@ interface SummaryScreenProps {
  * - 2x2 文案布局: 最爱烘焙商(1)、最爱产地(3)、最爱豆种(3)、最爱处理法(3)
  * - 底部: 四张图片从右边出现围绕中心旋转，烘焙商圆形，其他正方形
  */
-const SummaryScreen: React.FC<SummaryScreenProps> = ({ beans, onComplete }) => {
+const SummaryScreen: React.FC<SummaryScreenProps> = ({
+  year,
+  beans,
+  onComplete,
+}) => {
   // 统计数据
   const stats = useMemo(() => {
     const roaster = favoriteRoaster(beans);
@@ -104,6 +107,7 @@ const SummaryScreen: React.FC<SummaryScreenProps> = ({ beans, onComplete }) => {
   return (
     <div className="h-full w-full pt-24">
       <SummaryContent
+        year={year}
         stats={stats}
         rotatingImages={rotatingImages}
         onComplete={onComplete}
@@ -113,6 +117,7 @@ const SummaryScreen: React.FC<SummaryScreenProps> = ({ beans, onComplete }) => {
 };
 
 interface SummaryContentProps {
+  year: number;
   stats: {
     roaster: { name: string; count: number };
     origins: Array<{ name: string; count: number }>;
@@ -124,6 +129,7 @@ interface SummaryContentProps {
 }
 
 const SummaryContent: React.FC<SummaryContentProps> = ({
+  year,
   stats,
   rotatingImages,
   onComplete,
@@ -389,7 +395,7 @@ const SummaryContent: React.FC<SummaryContentProps> = ({
         style={{ willChange: 'transform, opacity' }}
       >
         <span className="text-[3.5rem] leading-none font-bold tracking-tight text-white">
-          {REVIEW_YEAR}
+          {year}
         </span>
       </div>
 

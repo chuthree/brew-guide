@@ -14,7 +14,6 @@ import {
   StatsViewSectionPreference,
 } from '../../preferences';
 import StatsFilterBar from './StatsFilterBar';
-import YearlyReviewBanner from './YearlyReview/YearlyReviewBanner';
 import ConsumptionTrendChart from './ConsumptionTrendChart';
 import {
   useGreenBeanStatsData,
@@ -1208,7 +1207,6 @@ const GreenBeanStatsView: React.FC<GreenBeanStatsViewProps> = ({
         {filterBar}
       </div>
       <div className="scroll-with-bottom-bar min-h-0 flex-1 overflow-y-auto px-6 pt-5">
-        <YearlyReviewBanner selectedDate={selectedDate} className="mb-5" />
         {statsBody}
       </div>
     </div>

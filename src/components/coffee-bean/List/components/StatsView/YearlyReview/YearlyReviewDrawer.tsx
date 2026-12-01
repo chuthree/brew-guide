@@ -12,7 +12,13 @@ import { useModalHistory } from '@/lib/hooks/useModalHistory';
 
 const YearlyReviewStory = lazy(() => import('./YearlyReviewStory'));
 
-function ReviewOpening({ onClose }: { onClose: () => void }) {
+function ReviewOpening({
+  year,
+  onClose,
+}: {
+  year: number;
+  onClose: () => void;
+}) {
   const [prepared, setPrepared] = useState(false);
   const [entered, setEntered] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -25,6 +31,7 @@ function ReviewOpening({ onClose }: { onClose: () => void }) {
     <>
       <Suspense fallback={null}>
         <YearlyReviewStory
+          year={year}
           showWelcome={entered}
           onReady={markPrepared}
           onClose={onClose}
@@ -63,9 +70,11 @@ function ReviewOpening({ onClose }: { onClose: () => void }) {
 }
 
 export default function YearlyReviewDrawer({
+  year,
   isOpen,
   onClose,
 }: {
+  year: number;
   isOpen: boolean;
   onClose: () => void;
 }) {
@@ -98,8 +107,8 @@ export default function YearlyReviewDrawer({
           }}
           aria-describedby={undefined}
         >
-          <Drawer.Title className="sr-only">年度回顾</Drawer.Title>
-          {isOpen && <ReviewOpening onClose={onClose} />}
+          <Drawer.Title className="sr-only">{year} 年度回顾</Drawer.Title>
+          {isOpen && <ReviewOpening year={year} onClose={onClose} />}
         </Drawer.Content>
       </Drawer.Portal>
     </Drawer.Root>

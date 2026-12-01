@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import ActionDrawer from '@/components/common/ui/ActionDrawer';
-import { REVIEW_YEAR } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/constants';
 import { showToast } from '@/components/common/feedback/LightToast';
 import FlightTakeoffIcon from '@public/images/icons/ui/flight-takeoff.svg';
 
 interface YearlyReviewReminderDrawerProps {
+  year: number;
   isOpen: boolean;
   onClose: () => void;
   onGoToReview: () => void;
@@ -14,6 +14,7 @@ interface YearlyReviewReminderDrawerProps {
 }
 
 export default function YearlyReviewReminderDrawer({
+  year,
   isOpen,
   onClose,
   onGoToReview,
@@ -34,7 +35,7 @@ export default function YearlyReviewReminderDrawer({
   };
   return (
     <ActionDrawer
-      title={`${REVIEW_YEAR} 年度回顾`}
+      title={`${year} 年度回顾`}
       historyId="yearly-review-reminder"
       isOpen={isOpen}
       onClose={onClose}
@@ -45,7 +46,7 @@ export default function YearlyReviewReminderDrawer({
         <p className="text-neutral-500 dark:text-neutral-400">
           你的{' '}
           <span className="text-neutral-800 dark:text-neutral-200">
-            {REVIEW_YEAR} 年度回顾
+            {year} 年度回顾
           </span>{' '}
           已经准备好啦，快去看看这一年你喝了多少咖啡，有哪些精彩瞬间吧！
         </p>

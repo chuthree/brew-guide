@@ -121,8 +121,7 @@ import BeanReadyReminderDrawer from '@/components/common/modals/BeanReadyReminde
 import YearlyReviewReminderDrawer from '@/components/common/modals/YearlyReviewReminderDrawer';
 import YearlyReviewDrawer from '@/components/coffee-bean/List/components/StatsView/YearlyReview/YearlyReviewDrawer';
 import { useActionDrawerQueue } from '@/lib/hooks/useActionDrawerQueue';
-import { REVIEW_YEAR } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/constants';
-import { useYearlyReviewAvailable } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/availability';
+import { useActiveYearlyReviewYear } from '@/components/coffee-bean/List/components/StatsView/YearlyReview/availability';
 import SupportDrawer, {
   supportShownKey,
 } from '@/components/common/modals/SupportDrawer';
@@ -1030,10 +1029,13 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
 
   // 备份提醒状态
   const [showBackupReminder, setShowBackupReminder] = useState(false);
-  const yearlyReviewAvailable = useYearlyReviewAvailable();
+  const activeYearlyReviewYear = useActiveYearlyReviewYear();
   const [yearlyReviewStep, setYearlyReviewStep] = useState<
     'reminder' | 'openingReview' | 'review' | 'closed'
   >('reminder');
+  const [activeReviewDrawerYear, setActiveReviewDrawerYear] = useState<
+    number | null
+  >(null);
   const showYearlyReviewReminder =
     storeInitialized &&
     showOnboarding === false &&
@@ -1041,8 +1043,8 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     !showSupport &&
     !hasAnyModalOpen &&
     yearlyReviewStep === 'reminder' &&
-    yearlyReviewAvailable &&
-    settings.yearlyReviewReminderDismissedYear !== REVIEW_YEAR;
+    activeYearlyReviewYear !== null &&
+    settings.yearlyReviewReminderDismissedYear !== activeYearlyReviewYear;
   // 提醒退场和阅读回顾期间共用一个队列位置。
   const yearlyReviewActive = useActionDrawerQueue(
     showYearlyReviewReminder ||
@@ -1060,10 +1062,16 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
   }, [storeInitialized]);
 
   const dismissYearlyReviewReminder = (step: 'closed' | 'openingReview') => {
+    if (step === 'openingReview' && activeYearlyReviewYear !== null) {
+      setActiveReviewDrawerYear(activeYearlyReviewYear);
+    }
     setYearlyReviewStep(step);
-    if (settings.yearlyReviewReminderDismissedYear !== REVIEW_YEAR) {
+    if (
+      activeYearlyReviewYear !== null &&
+      settings.yearlyReviewReminderDismissedYear !== activeYearlyReviewYear
+    ) {
       void updateSettings({
-        yearlyReviewReminderDismissedYear: REVIEW_YEAR,
+        yearlyReviewReminderDismissedYear: activeYearlyReviewYear,
       }).catch(() => showToast({ title: '年度回顾提醒状态保存失败' }));
     }
   };
@@ -1073,7 +1081,10 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     await modalHistory.whenIdle();
     setYearlyReviewStep(step => (step === 'openingReview' ? 'review' : step));
   }, []);
-  const closeYearlyReview = () => setYearlyReviewStep('closed');
+  const closeYearlyReview = () => {
+    setYearlyReviewStep('closed');
+    setActiveReviewDrawerYear(null);
+  };
   const [reminderType, setReminderType] = useState<BackupReminderType | null>(
     null
   );
@@ -4467,14 +4478,18 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
           </AnimatePresence>
         </motion.div>
 
-        <YearlyReviewReminderDrawer
-          isOpen={yearlyReviewActive && showYearlyReviewReminder}
-          onClose={skipYearlyReview}
-          onGoToReview={openYearlyReview}
-          onExitComplete={finishYearlyReminderExit}
-        />
-        {yearlyReviewStep === 'review' && (
+        {activeYearlyReviewYear !== null && (
+          <YearlyReviewReminderDrawer
+            year={activeYearlyReviewYear}
+            isOpen={yearlyReviewActive && showYearlyReviewReminder}
+            onClose={skipYearlyReview}
+            onGoToReview={openYearlyReview}
+            onExitComplete={finishYearlyReminderExit}
+          />
+        )}
+        {yearlyReviewStep === 'review' && activeReviewDrawerYear !== null && (
           <YearlyReviewDrawer
+            year={activeReviewDrawerYear}
             isOpen={yearlyReviewActive}
             onClose={closeYearlyReview}
           />

@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { loadScreenImages } from '../screenImages';
-import { REVIEW_YEAR } from '../constants';
 import { motion } from 'framer-motion';
 import type { CoffeeBean } from '@/types/app';
 import type { BrewingNote } from '@/lib/core/config';
@@ -20,6 +19,7 @@ import EndingScreen from './EndingScreen';
 import ReportScreen from './ReportScreen';
 
 interface ScreenContentProps {
+  year: number;
   screenIndex: number;
   direction: number;
   hasStarted: boolean;
@@ -37,6 +37,7 @@ interface ScreenContentProps {
  * 屏幕内容组件 - 带过渡动画
  */
 const ScreenContent: React.FC<ScreenContentProps> = ({
+  year,
   screenIndex,
   direction,
   hasStarted,
@@ -96,11 +97,11 @@ const ScreenContent: React.FC<ScreenContentProps> = ({
       if (!beans.length && !notes.length) {
         return (
           <div className="flex h-full items-center justify-center px-8 text-center text-white">
-            还没有 {REVIEW_YEAR} 年的咖啡豆或冲煮记录
+            还没有 {year} 年的咖啡豆或冲煮记录
           </div>
         );
       }
-      return <WelcomeScreen onComplete={onStart} />;
+      return <WelcomeScreen year={year} onComplete={onStart} />;
     }
 
     if (usesPhotos && !photos) {
@@ -115,6 +116,7 @@ const ScreenContent: React.FC<ScreenContentProps> = ({
       case 0:
         return (
           <IntroScreen
+            year={year}
             beanImages={beanImages}
             totalWeight={totalWeight}
             beans={beans}
@@ -191,13 +193,22 @@ const ScreenContent: React.FC<ScreenContentProps> = ({
           />
         );
       case 9:
-        return <SummaryScreen beans={beans} onComplete={onNextScreen} />;
+        return (
+          <SummaryScreen year={year} beans={beans} onComplete={onNextScreen} />
+        );
       case 10:
         return (
           <EndingScreen onReplay={onReplay} onGenerateReport={onNextScreen} />
         );
       case 11:
-        return <ReportScreen beans={beans} notes={notes} onReplay={onReplay} />;
+        return (
+          <ReportScreen
+            year={year}
+            beans={beans}
+            notes={notes}
+            onReplay={onReplay}
+          />
+        );
       default:
         return (
           <div className="flex h-full items-center justify-center">

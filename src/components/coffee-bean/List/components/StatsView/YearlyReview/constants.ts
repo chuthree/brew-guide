@@ -1,5 +1,6 @@
-export const REVIEW_YEAR = 2026;
-export const REPLAY_TITLE = `Replay'${String(REVIEW_YEAR).slice(-2)}`;
+export const MIN_REVIEW_BEANS = 5;
+export const getReplayTitle = (year: number): string =>
+  `Replay'${String(year).slice(-2)}`;
 
 import type { ScreenTheme } from './types';
 
