@@ -1382,7 +1382,6 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
   const [roastingStarted, setRoastingStarted] = useState(false);
   const [selectedBeans, setSelectedBeans] = useState<string[]>([]);
   const [isSavingShareImage, setIsSavingShareImage] = useState(false);
-  const [isSharingBeanPackage, setIsSharingBeanPackage] = useState(false);
 
   // 监听分享事件 - 从咖啡豆详情触发的分享
   useEffect(() => {
@@ -1908,16 +1907,10 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
     setRoastingStarted(false);
     setShowRoastingDrawer(false);
     setSelectedBeans([]);
-    setIsSharingBeanPackage(false);
   };
 
   const handleSaveBeansAsImage = async () => {
-    if (
-      selectedBeans.length === 0 ||
-      isSavingShareImage ||
-      isSharingBeanPackage
-    )
-      return;
+    if (selectedBeans.length === 0 || isSavingShareImage) return;
 
     setIsSavingShareImage(true);
 
@@ -1950,12 +1943,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
   };
 
   const handleShareText = async () => {
-    if (
-      selectedBeans.length === 0 ||
-      isSavingShareImage ||
-      isSharingBeanPackage
-    )
-      return;
+    if (selectedBeans.length === 0 || isSavingShareImage) return;
 
     try {
       // 获取选中的咖啡豆
@@ -2004,56 +1992,6 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
     } catch (error) {
       console.error('分享文本失败:', error);
       showToast({ type: 'error', title: '分享文本失败', duration: 3000 });
-    }
-  };
-
-  const handleSharePackage = async () => {
-    if (
-      selectedBeans.length === 0 ||
-      isSharingBeanPackage ||
-      isSavingShareImage
-    )
-      return;
-
-    setIsSharingBeanPackage(true);
-
-    try {
-      const [{ createCoffeeBeanSharePackage }, { TempFileManager }] =
-        await Promise.all([
-          import('@/lib/coffee-beans/beanSharePackage'),
-          import('@/lib/utils/tempFileManager'),
-        ]);
-      const result = await createCoffeeBeanSharePackage(beans, selectedBeans);
-
-      const shareOutcome = await TempFileManager.shareBinaryFile(
-        result.blob,
-        result.fileName,
-        {
-          title: '分享咖啡豆',
-          text: `${result.beanCount} 款咖啡豆`,
-          dialogTitle: '分享咖啡豆',
-        }
-      );
-
-      showToast({
-        type: shareOutcome === 'cancelled' ? 'info' : 'success',
-        title:
-          shareOutcome === 'activation-required'
-            ? '压缩包已生成，请再次点击分享'
-            : shareOutcome === 'cancelled'
-              ? '已取消分享'
-              : '咖啡豆压缩包已保存',
-        duration: 2000,
-      });
-      handleCancelShare();
-    } catch (error) {
-      console.error('分享咖啡豆压缩包失败:', error);
-      showToast({
-        type: 'error',
-        title: error instanceof Error ? error.message : '分享咖啡豆压缩包失败',
-        duration: 3000,
-      });
-      setIsSharingBeanPackage(false);
     }
   };
 
@@ -2430,9 +2368,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
                       : `保存为图片 (${selectedBeans.length})`,
                     onClick: handleSaveBeansAsImage,
                     className:
-                      selectedBeans.length === 0 ||
-                      isSavingShareImage ||
-                      isSharingBeanPackage
+                      selectedBeans.length === 0 || isSavingShareImage
                         ? 'cursor-not-allowed opacity-50'
                         : '',
                   },
@@ -2440,28 +2376,10 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
                     text: '分享文本',
                     onClick: handleShareText,
                     className:
-                      selectedBeans.length === 0 ||
-                      isSharingBeanPackage ||
-                      isSavingShareImage
+                      selectedBeans.length === 0 || isSavingShareImage
                         ? 'cursor-not-allowed opacity-50'
                         : '',
                   },
-                  ...(settings?.experimentalBeanSharePackageEnabled
-                    ? [
-                        {
-                          text: isSharingBeanPackage
-                            ? '生成中...'
-                            : '分享压缩包',
-                          onClick: handleSharePackage,
-                          className:
-                            selectedBeans.length === 0 ||
-                            isSharingBeanPackage ||
-                            isSavingShareImage
-                              ? 'cursor-not-allowed opacity-50'
-                              : '',
-                        },
-                      ]
-                    : []),
                 ]
           }
         />

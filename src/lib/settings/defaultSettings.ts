@@ -143,7 +143,6 @@ export const defaultSettings: AppSettings = {
   experimentalBeanRecognitionApiKey: '',
   experimentalBeanRecognitionModel: '',
   experimentalBeanRecognitionPrompt: '',
-  experimentalBeanSharePackageEnabled: false,
   beanCustomSortEnabled: false,
   coffeeBeanOrder: [],
   syncNewNoteDateWithSelectedDate: false,

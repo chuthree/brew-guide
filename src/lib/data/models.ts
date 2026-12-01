@@ -299,7 +299,6 @@ export interface AppSettings {
   experimentalBeanRecognitionApiKey?: string;
   experimentalBeanRecognitionModel?: string;
   experimentalBeanRecognitionPrompt?: string;
-  experimentalBeanSharePackageEnabled?: boolean;
   beanCustomSortEnabled?: boolean;
   coffeeBeanOrder?: string[];
   syncNewNoteDateWithSelectedDate?: boolean;

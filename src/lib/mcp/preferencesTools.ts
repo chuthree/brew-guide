@@ -159,7 +159,6 @@ Object.assign(safePreferenceSchema, {
   autoFillRecognitionImage: bool,
   showEstateField: bool,
   immersiveAdd: bool,
-  experimentalBeanSharePackageEnabled: bool,
   beanCustomSortEnabled: bool,
   showMenuBarIcon: bool,
   showCoffeeBeanSelectionStep: bool,

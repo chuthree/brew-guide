@@ -4180,8 +4180,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
                   showTotalPrice: settings.showTotalPrice,
                   showStatusDots: settings.showStatusDots,
                   immersiveAdd: settings.immersiveAdd,
-                  experimentalBeanSharePackageEnabled:
-                    settings.experimentalBeanSharePackageEnabled,
                 }}
                 navigationToggleControl={contentNavigationControl}
                 navigationSwipeControl={mobileNavigationSwipeControl}

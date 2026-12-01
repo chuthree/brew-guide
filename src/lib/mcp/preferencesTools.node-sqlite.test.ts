@@ -679,7 +679,6 @@ describe('MCP safe preferences (real SQLite)', () => {
       autoFillRecognitionImage: false,
       showEstateField: true,
       immersiveAdd: true,
-      experimentalBeanSharePackageEnabled: true,
       showMenuBarIcon: false,
       showCoffeeBeanSelectionStep: false,
       showBrewingVisualizer: false,

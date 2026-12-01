@@ -187,7 +187,7 @@ const ExperimentalSettings: React.FC<ExperimentalSettingsProps> = ({
   };
 
   useScrollToHighlightedSetting(
-    `${settings.experimentalBeanRecognitionEnabled}:${settings.experimentalBeanSharePackageEnabled}:${isTestingConfig}`
+    `${settings.experimentalBeanRecognitionEnabled}:${isTestingConfig}`
   );
 
   return (
@@ -195,23 +195,10 @@ const ExperimentalSettings: React.FC<ExperimentalSettingsProps> = ({
       <McpSettingsSection />
 
       {showCoffeeBeanExperiments && (
-        <>
-          <BeanSummaryCapacityLimitSection
-            settings={settings}
-            handleChange={handleChange}
-          />
-
-          <SettingSection footer="开启后，分享咖啡豆会生成包含图片的压缩包；添加咖啡豆时也会显示选择压缩包入口。">
-            <SettingRow label="分享导入压缩包" isLast>
-              <SettingToggle
-                checked={settings.experimentalBeanSharePackageEnabled || false}
-                onChange={checked =>
-                  handleChange('experimentalBeanSharePackageEnabled', checked)
-                }
-              />
-            </SettingRow>
-          </SettingSection>
-        </>
+        <BeanSummaryCapacityLimitSection
+          settings={settings}
+          handleChange={handleChange}
+        />
       )}
 
       {showCoffeeBeanExperiments && (
