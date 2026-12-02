@@ -150,9 +150,12 @@ export class BackupReminderUtils {
     const now = new Date();
     const hasData = await this.hasSignificantData();
 
-    // 优先级1: 检查有数据但从未备份过的情况
-    if (hasData && !settings.hasEverBackedUp) {
-      // 如果有数据但从未备份过，立即提醒
+    // 优先级1: 从未备份时仅首次立即提醒，延期后遵守下次提醒日期
+    if (
+      hasData &&
+      !settings.hasEverBackedUp &&
+      !settings.hasShownFirstReminder
+    ) {
       return true;
     }
 
