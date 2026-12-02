@@ -134,42 +134,28 @@ export const sortBeans = (
         return remainingB - remainingA;
       });
     case SORT_OPTIONS.ROAST_DATE_ASC:
-      return sorted.sort((a, b) => {
-        // 烘焙日期从早到晚排序
-        // 处理无日期的情况
-        if (!a.roastDate && !b.roastDate) return 0;
-        if (!a.roastDate) return 1; // 无日期的排在后面
-        if (!b.roastDate) return -1; // 无日期的排在后面
-
-        // 使用日期工具函数解析日期
-        const timeA = parseDateToTimestamp(a.roastDate);
-        const timeB = parseDateToTimestamp(b.roastDate);
-
-        // 检查解析结果是否有效
-        if (isNaN(timeA) && isNaN(timeB)) return 0;
-        if (isNaN(timeA)) return 1; // 无效日期排在后面
-        if (isNaN(timeB)) return -1; // 无效日期排在后面
-
-        return timeA - timeB;
-      });
     case SORT_OPTIONS.ROAST_DATE_DESC:
       return sorted.sort((a, b) => {
-        // 烘焙日期从晚到早排序
+        const dateA = a.beanState === 'green' ? a.purchaseDate : a.roastDate;
+        const dateB = b.beanState === 'green' ? b.purchaseDate : b.roastDate;
+
         // 处理无日期的情况
-        if (!a.roastDate && !b.roastDate) return 0;
-        if (!a.roastDate) return 1; // 无日期的排在后面
-        if (!b.roastDate) return -1; // 无日期的排在后面
+        if (!dateA && !dateB) return 0;
+        if (!dateA) return 1; // 无日期的排在后面
+        if (!dateB) return -1; // 无日期的排在后面
 
         // 使用日期工具函数解析日期
-        const timeA = parseDateToTimestamp(a.roastDate);
-        const timeB = parseDateToTimestamp(b.roastDate);
+        const timeA = parseDateToTimestamp(dateA);
+        const timeB = parseDateToTimestamp(dateB);
 
         // 检查解析结果是否有效
         if (isNaN(timeA) && isNaN(timeB)) return 0;
         if (isNaN(timeA)) return 1; // 无效日期排在后面
         if (isNaN(timeB)) return -1; // 无效日期排在后面
 
-        return timeB - timeA;
+        return option === SORT_OPTIONS.ROAST_DATE_ASC
+          ? timeA - timeB
+          : timeB - timeA;
       });
     case SORT_OPTIONS.PRICE_ASC:
       return sorted.sort((a, b) => {
