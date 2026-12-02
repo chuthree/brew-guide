@@ -169,8 +169,6 @@ const MethodImportModal: React.FC<MethodImportModalProps> = ({
 
   // 当前步骤
   const [currentStep, setCurrentStep] = useState<ImportStep>('main');
-  // 图片识别加载状态
-  const [, setIsRecognizing] = useState(false);
   // 识别中的图片 URL
   const [recognizingImageUrl, setRecognizingImageUrl] = useState<string | null>(
     null
@@ -209,14 +207,12 @@ const MethodImportModal: React.FC<MethodImportModalProps> = ({
       URL.revokeObjectURL(recognizingImageUrl);
       setRecognizingImageUrl(null);
     }
-    setIsRecognizing(false);
   }, [recognizingImageUrl]);
 
   const resetImportState = useCallback(() => {
     setCurrentStep('main');
     setJsonInputValue('');
     setSourceEquipmentId(null);
-    setIsRecognizing(false);
     if (recognizingImageUrl) {
       URL.revokeObjectURL(recognizingImageUrl);
       setRecognizingImageUrl(null);
@@ -420,11 +416,9 @@ const MethodImportModal: React.FC<MethodImportModalProps> = ({
       const imageUrl = URL.createObjectURL(file);
       setRecognizingImageUrl(imageUrl);
       setCurrentStep('recognizing');
-      setIsRecognizing(true);
 
       try {
         const { data: methodData } = await recognizeSingleImage(file);
-        // 成功后 handleImportData 会调用 handleClose 处理状态重置和资源清理
         await handleImportData(methodData);
       } catch (error) {
         console.error('图片识别失败:', error);
@@ -432,7 +426,7 @@ const MethodImportModal: React.FC<MethodImportModalProps> = ({
           type: 'error',
           title: error instanceof Error ? error.message : '图片识别失败',
         });
-        setIsRecognizing(false);
+      } finally {
         URL.revokeObjectURL(imageUrl);
         setRecognizingImageUrl(null);
         setCurrentStep('main');
