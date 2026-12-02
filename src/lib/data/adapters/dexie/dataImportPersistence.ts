@@ -14,6 +14,7 @@ import { createDexieCustomMethodRepository } from './customMethodRepository';
 import { createDexieGrinderRepository } from './grinderRepository';
 import { createDexieAppSettingsRepository } from './settingsRepository';
 import { createDexieLegacySettingsRepository } from './legacySettingsRepository';
+import { createDexieOfflineQueueRepository } from './offlineQueueRepository';
 
 export function createDexieDataImportPersistence(
   database: BrewGuideDB = db
@@ -33,6 +34,9 @@ export function createDexieDataImportPersistence(
     ),
     legacySettingsRepository: createDexieLegacySettingsRepository(
       database.settings
+    ),
+    offlineQueueRepository: createDexieOfflineQueueRepository(
+      database.pendingOperations
     ),
   };
   return {

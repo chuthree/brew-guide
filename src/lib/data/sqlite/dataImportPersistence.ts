@@ -14,6 +14,7 @@ import { createSqliteCustomMethodRepository } from './repositories/customMethod'
 import { createSqliteGrinderRepository } from './repositories/grinder';
 import { createSqliteAppSettingsRepository } from './repositories/appSettings';
 import { createSqliteLegacySettingsRepository } from './repositories/legacySettings';
+import { createSqliteOfflineQueueRepository } from './repositories/offlineQueue';
 import {
   cleanupUnreferencedPaths,
   hasRollbackDiagnostic,
@@ -59,6 +60,8 @@ export function createSqliteDataImportPersistence(
             scoped,
             stagedFiles
           );
+          const offlineQueueRepository =
+            createSqliteOfflineQueueRepository(scoped);
           await applyDataImport(
             {
               ...imageServices,
@@ -70,6 +73,7 @@ export function createSqliteDataImportPersistence(
               appSettingsRepository: createSqliteAppSettingsRepository(scoped),
               legacySettingsRepository:
                 createSqliteLegacySettingsRepository(scoped),
+              offlineQueueRepository,
             },
             plan
           );
@@ -80,6 +84,7 @@ export function createSqliteDataImportPersistence(
                 coffeeBeanRepository: createSqliteCoffeeBeanRepository(scoped),
                 brewingNoteRepository:
                   createSqliteBrewingNoteRepository(scoped),
+                offlineQueueRepository,
               },
               plan.streamed
             );

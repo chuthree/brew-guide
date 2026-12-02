@@ -1,5 +1,6 @@
 import { withDataMutation } from '@/lib/data/mutationCoordinator';
 import type { FirstSyncCount } from '@/lib/stores/firstSupabaseSync';
+import { offlineQueue } from './offlineQueue';
 /**
  * 初始同步管理器
  *
@@ -651,6 +652,7 @@ export class InitialSyncManager {
           : table === SYNC_TABLES.COFFEE_BEANS
             ? await coffeeBeanRepository.list()
             : await brewingNoteRepository.list();
+      const pendingDeleteIds = await offlineQueue.getPendingDeleteIds(table);
 
       this.updateProgressTask(table, {
         status: 'fetching',
@@ -712,7 +714,7 @@ export class InitialSyncManager {
       );
 
       for (const remote of remoteMetaRecords) {
-        if (remote.deleted_at) continue; // 已删除的不需要下载 data
+        if (remote.deleted_at || pendingDeleteIds.has(remote.id)) continue;
 
         const local = localMap.get(remote.id);
         const remoteTime = extractTimestamp(remote);
@@ -834,11 +836,14 @@ export class InitialSyncManager {
       });
 
       // 冲突解决
-      const { toUpload, toDownload, toDeleteLocal } = batchResolveConflicts(
+      const resolution = batchResolveConflicts(
         localRecords as { id: string; timestamp?: number }[],
         remoteRecords,
-        lastSyncTime
+        lastSyncTime,
+        pendingDeleteIds
       );
+      const { toUpload, toDeleteLocal } = resolution;
+      let { toDownload } = resolution;
 
       // 执行上传
       if (toUpload.length > 0) {
@@ -908,6 +913,10 @@ export class InitialSyncManager {
 
       await withDataMutation(async () => {
         this.throwIfAborted();
+        const pendingDeletes = await offlineQueue.getPendingDeleteIds(table);
+        toDownload = toDownload.filter(
+          record => !pendingDeletes.has(record.id)
+        );
         const currentRecords =
           table === SYNC_TABLES.CUSTOM_EQUIPMENTS
             ? await customEquipmentRepository.list()
@@ -1066,6 +1075,9 @@ export class InitialSyncManager {
 
       // 获取本地方案
       const localRecords = await customMethodRepository.list();
+      const pendingDeleteIds = await offlineQueue.getPendingDeleteIds(
+        SYNC_TABLES.CUSTOM_METHODS
+      );
       const localWithId = localRecords.map(r => {
         const maxTimestamp = Math.max(
           0,
@@ -1154,11 +1166,14 @@ export class InitialSyncManager {
       });
 
       // 冲突解决
-      const { toUpload, toDownload, toDeleteLocal } = batchResolveConflicts(
+      const resolution = batchResolveConflicts(
         localWithId,
         remoteRecords,
-        lastSyncTime
+        lastSyncTime,
+        pendingDeleteIds
       );
+      const { toUpload, toDeleteLocal } = resolution;
+      let { toDownload } = resolution;
 
       if (toDownload.length > 0) {
         console.log(
@@ -1225,6 +1240,12 @@ export class InitialSyncManager {
 
       await withDataMutation(async () => {
         this.throwIfAborted();
+        const pendingDeletes = await offlineQueue.getPendingDeleteIds(
+          SYNC_TABLES.CUSTOM_METHODS
+        );
+        toDownload = toDownload.filter(
+          record => !pendingDeletes.has(record.id)
+        );
         const currentById = new Map(
           (await customMethodRepository.list()).map(record => [
             record.equipmentId,

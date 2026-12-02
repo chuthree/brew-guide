@@ -38,6 +38,9 @@ const mocks = vi.hoisted(() => {
     refreshAllStores: vi.fn().mockResolvedValue(undefined),
     refreshSettingsStores: vi.fn().mockResolvedValue(undefined),
     repositories: {
+      offlineQueueRepository: {
+        listOrdered: vi.fn().mockResolvedValue([]),
+      },
       appSettingsRepository: {
         get: vi.fn().mockResolvedValue(undefined),
         save: vi.fn().mockResolvedValue(undefined),

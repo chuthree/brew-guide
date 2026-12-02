@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   brewingNotePersistence: { deleteWithImages: vi.fn() },
   customEquipmentRepository: { get: vi.fn(), delete: vi.fn() },
   customMethodRepository: { get: vi.fn(), save: vi.fn(), delete: vi.fn() },
+  offlineQueueRepository: { findByTarget: vi.fn().mockResolvedValue([]) },
   notifyStoreDelete: vi.fn(),
   notifyStoreUpsert: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock('@/lib/data/repositories', () => ({
   brewingNotePersistence: mocks.brewingNotePersistence,
   customEquipmentRepository: mocks.customEquipmentRepository,
   customMethodRepository: mocks.customMethodRepository,
+  offlineQueueRepository: mocks.offlineQueueRepository,
 }));
 
 vi.mock('./StoreNotifier', () => ({

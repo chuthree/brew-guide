@@ -166,6 +166,34 @@ export class OfflineQueueManager {
     return offlineQueueRepository.listOrdered();
   }
 
+  async getPendingDeleteIds(table: RealtimeSyncTable): Promise<Set<string>> {
+    const operations = await this.getPendingOperations();
+    return new Set(
+      operations
+        .filter(
+          operation =>
+            isExecutablePendingOperation(operation) &&
+            operation.table === table &&
+            operation.type === 'delete'
+        )
+        .map(operation => operation.recordId)
+    );
+  }
+
+  async hasPendingDelete(
+    table: RealtimeSyncTable,
+    recordId: string
+  ): Promise<boolean> {
+    const operations = await offlineQueueRepository.findByTarget(
+      table,
+      recordId
+    );
+    return operations.some(
+      operation =>
+        isExecutablePendingOperation(operation) && operation.type === 'delete'
+    );
+  }
+
   /**
    * 获取待处理操作数量
    */

@@ -159,7 +159,7 @@ export function resolveConflictLWW<T extends SyncableRecord>(
  * 批量冲突解决（改进版）
  *
  * 核心逻辑：
- * 1. 云端有、本地没有 → 下载（云端新增或本地删除后需恢复）
+ * 1. 云端有、本地没有 → 下载（待同步的本地删除除外）
  * 2. 本地有、云端没有 → 上传（本地新增）
  * 3. 两边都有 → 比较时间戳，决定上传还是下载
  * 4. 云端已删除 → 本地也删除
@@ -172,7 +172,8 @@ export function resolveConflictLWW<T extends SyncableRecord>(
 export function batchResolveConflicts<T extends SyncableRecord>(
   localRecords: T[],
   remoteRecords: CloudRecord<T>[],
-  lastSyncTime: number = 0
+  lastSyncTime: number = 0,
+  pendingDeleteIds: ReadonlySet<string> = new Set()
 ): {
   merged: T[];
   toUpload: T[];
@@ -189,6 +190,7 @@ export function batchResolveConflicts<T extends SyncableRecord>(
 
   // 1. 处理本地记录
   for (const local of localRecords) {
+    if (pendingDeleteIds.has(local.id)) continue;
     const remote = remoteMap.get(local.id);
     const localTime = extractTimestamp(local);
 
@@ -262,7 +264,12 @@ export function batchResolveConflicts<T extends SyncableRecord>(
 
   // 2. 处理只在云端存在的记录（云端新增）
   for (const remote of remoteRecords) {
-    if (!localMap.has(remote.id) && !remote.deleted_at && remote.data) {
+    if (
+      !localMap.has(remote.id) &&
+      !pendingDeleteIds.has(remote.id) &&
+      !remote.deleted_at &&
+      remote.data
+    ) {
       merged.push(remote.data);
       toDownload.push(remote.data);
     }

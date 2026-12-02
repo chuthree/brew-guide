@@ -2,7 +2,8 @@ import type { DataRepositories } from './repositories';
 import type { AppSettings, Grinder } from './models';
 import type { CoffeeBean } from '@/types/app';
 import type { BrewingNote, CustomEquipment } from '@/lib/core/config';
-import type { CustomMethodRecord } from './contracts';
+import type { CustomMethodRecord, OfflineQueueRepository } from './contracts';
+import type { RealtimeSyncTable } from '@/lib/supabase/realtime/types';
 
 export interface DataImportPlan {
   streamed?: {
@@ -21,6 +22,18 @@ export interface DataImportPlan {
   legacy: Record<string, string>;
 }
 
+async function clearRestoredDelete(
+  queue: OfflineQueueRepository,
+  table: RealtimeSyncTable,
+  recordId: string
+): Promise<void> {
+  // Restoring this ID supersedes its earlier deletion in the same transaction.
+  for (const operation of await queue.findByTarget(table, recordId)) {
+    if (operation.type === 'delete')
+      await queue.delete(operation.id, operation.timestamp);
+  }
+}
+
 /** Called inside the backend's whole-backup transaction, without inventory side effects. */
 export async function applyStreamedDataImport(
   repositories: Pick<
@@ -29,6 +42,7 @@ export async function applyStreamedDataImport(
     | 'brewingNoteRepository'
     | 'coffeeBeanPersistence'
     | 'brewingNotePersistence'
+    | 'offlineQueueRepository'
   >,
   stream: NonNullable<DataImportPlan['streamed']>,
   waitForRead: <T>(promise: Promise<T>) => Promise<T> = promise => promise
@@ -61,6 +75,11 @@ export async function applyStreamedDataImport(
         staleNotes.delete(value.id);
         await repositories.brewingNotePersistence.saveWithImages(value);
       }
+      await clearRestoredDelete(
+        repositories.offlineQueueRepository,
+        section === 'coffeeBeans' ? 'coffee_beans' : 'brewing_notes',
+        value.id
+      );
     }
     for (const id of staleBeans)
       await repositories.coffeeBeanPersistence.deleteWithImages(id);
@@ -86,30 +105,57 @@ export async function applyDataImport(
     | 'customMethodRepository'
     | 'appSettingsRepository'
     | 'legacySettingsRepository'
+    | 'offlineQueueRepository'
   >,
   plan: DataImportPlan
 ): Promise<void> {
-  if (plan.coffeeBeans)
+  if (plan.coffeeBeans) {
     await repositories.coffeeBeanPersistence.replaceAllWithImages(
       plan.coffeeBeans,
       { allowDestructiveReplace: true }
     );
-  if (plan.brewingNotes)
+    for (const bean of plan.coffeeBeans)
+      await clearRestoredDelete(
+        repositories.offlineQueueRepository,
+        'coffee_beans',
+        bean.id
+      );
+  }
+  if (plan.brewingNotes) {
     await repositories.brewingNotePersistence.replaceAllWithImages(
       plan.brewingNotes,
       { allowDestructiveReplace: true }
     );
+    for (const note of plan.brewingNotes)
+      await clearRestoredDelete(
+        repositories.offlineQueueRepository,
+        'brewing_notes',
+        note.id
+      );
+  }
   if (plan.customEquipments) {
     await repositories.customEquipmentRepository.replaceAll(
       plan.customEquipments
     );
     await repositories.legacySettingsRepository.delete('customEquipments');
+    for (const equipment of plan.customEquipments)
+      await clearRestoredDelete(
+        repositories.offlineQueueRepository,
+        'custom_equipments',
+        equipment.id
+      );
   }
   if (plan.grinders)
     await repositories.grinderRepository.replaceAll(plan.grinders);
   if (plan.methods) {
     await repositories.customMethodRepository.clear();
     await repositories.customMethodRepository.upsertMany(plan.methods);
+    for (const methods of plan.methods)
+      await clearRestoredDelete(
+        repositories.offlineQueueRepository,
+        'custom_methods',
+        methods.equipmentId
+      );
   }
   if (plan.settings)
     await repositories.appSettingsRepository.save(plan.settings);

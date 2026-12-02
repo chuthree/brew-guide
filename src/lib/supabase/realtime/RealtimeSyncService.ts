@@ -972,6 +972,7 @@ export class RealtimeSyncService {
       const record = await withDataMutation(async () => {
         const current = await offlineQueueRepository.get(op.id);
         if (!current || current.timestamp !== op.timestamp) return undefined;
+        if (op.type === 'delete') return null;
         return this.prepareRecordForUpload(op.table, op.recordId);
       });
       if (!isCurrent()) throw new Error('同步连接已关闭');

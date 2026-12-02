@@ -26,6 +26,7 @@ import {
   shouldAcceptRemoteChange,
 } from '../conflictResolver';
 import { notifyStoreDelete, notifyStoreUpsert } from './StoreNotifier';
+import { offlineQueue } from '../offlineQueue';
 import type { RealtimeSyncTable, CloudRecord } from '../types';
 import type { BrewingNote, CustomEquipment, Method } from '@/lib/core/config';
 import type { CoffeeBean } from '@/types/app';
@@ -86,14 +87,15 @@ export class RemoteChangeHandler {
       const isDelete =
         payload.eventType === 'DELETE' || newRecord?.deleted_at != null;
 
-      await withDataMutation(async () => {
+      return await withDataMutation(async () => {
+        if (await offlineQueue.hasPendingDelete(table, recordId)) return false;
         if (isDelete) {
           await this.handleDelete(table, recordId, newRecord);
         } else {
           await this.handleUpsert(table, recordId, newRecord);
         }
+        return true;
       });
-      return true;
     } catch (error) {
       console.error(
         `[RemoteHandler] 处理变更失败 ${table}/${recordId}:`,
