@@ -65,6 +65,7 @@ async function buildSW() {
 
       // 清理旧版本缓存
       cleanupOutdatedCaches: true,
+      importScripts: ['/sw-cleanup.js'],
 
       // 离线后备页面（可选，如果需要自定义离线页面）
       // offlineFallback: '/offline.html',
@@ -129,7 +130,7 @@ async function buildSW() {
         // 平衡性能和新鲜度
         // ============================================
         {
-          urlPattern: /\.(?:eot|otf|ttc|ttf|woff|woff2)$/i,
+          urlPattern: ({ request }) => request.destination === 'font',
           handler: 'StaleWhileRevalidate',
           options: {
             cacheName: 'static-font-assets',
@@ -140,7 +141,7 @@ async function buildSW() {
           },
         },
         {
-          urlPattern: /\.(?:jpg|jpeg|gif|png|svg|ico|webp|avif)$/i,
+          urlPattern: ({ request }) => request.destination === 'image',
           handler: 'StaleWhileRevalidate',
           options: {
             cacheName: 'static-image-assets',
@@ -151,7 +152,7 @@ async function buildSW() {
           },
         },
         {
-          urlPattern: /\.(?:css)$/i,
+          urlPattern: ({ request }) => request.destination === 'style',
           handler: 'StaleWhileRevalidate',
           options: {
             cacheName: 'static-style-assets',
@@ -167,7 +168,10 @@ async function buildSW() {
         // ============================================
         // Next.js 带哈希的 JS - CacheFirst（内容由哈希保证不变）
         {
-          urlPattern: /\/_next\/static\/.+\.js$/i,
+          urlPattern: ({ url, sameOrigin, request }) =>
+            sameOrigin &&
+            request.destination === 'script' &&
+            /^\/_next\/static\/.+\.js$/i.test(url.pathname),
           handler: 'CacheFirst',
           options: {
             cacheName: 'next-static-js-assets',
@@ -179,7 +183,7 @@ async function buildSW() {
         },
         // 其他 JS 文件
         {
-          urlPattern: /\.(?:js)$/i,
+          urlPattern: ({ request }) => request.destination === 'script',
           handler: 'StaleWhileRevalidate',
           options: {
             cacheName: 'static-js-assets',
@@ -195,7 +199,7 @@ async function buildSW() {
         // 音视频文件大，优先用缓存；支持 Range 请求（断点续传）
         // ============================================
         {
-          urlPattern: /\.(?:mp3|wav|ogg)$/i,
+          urlPattern: ({ request }) => request.destination === 'audio',
           handler: 'CacheFirst',
           options: {
             cacheName: 'static-audio-assets',
@@ -207,7 +211,7 @@ async function buildSW() {
           },
         },
         {
-          urlPattern: /\.(?:mp4|webm)$/i,
+          urlPattern: ({ request }) => request.destination === 'video',
           handler: 'CacheFirst',
           options: {
             cacheName: 'static-video-assets',
@@ -219,41 +223,7 @@ async function buildSW() {
           },
         },
 
-        // ============================================
-        // 数据文件 - NetworkFirst
-        // 数据可能更新，优先获取最新，离线时用缓存
-        // ============================================
-        {
-          urlPattern: /\.(?:json|xml|csv)$/i,
-          handler: 'NetworkFirst',
-          options: {
-            cacheName: 'static-data-assets',
-            expiration: {
-              maxEntries: 50,
-              maxAgeSeconds: 24 * 60 * 60,
-            },
-            networkTimeoutSeconds: 3,
-          },
-        },
-
-        // ============================================
-        // 跨域请求 - NetworkFirst（保守策略）
-        // ============================================
-        {
-          urlPattern: ({ sameOrigin }) => !sameOrigin,
-          handler: 'NetworkFirst',
-          options: {
-            cacheName: 'cross-origin',
-            networkTimeoutSeconds: 5,
-            expiration: {
-              maxEntries: 50,
-              maxAgeSeconds: 60 * 60, // 1小时
-            },
-            cacheableResponse: {
-              statuses: [0, 200],
-            },
-          },
-        },
+        // fetch/XHR 动态数据不使用运行时缓存，即使 URL 带静态文件扩展名。
       ],
 
       // 忽略 URL 参数（常见的追踪参数）
