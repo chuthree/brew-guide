@@ -771,6 +771,16 @@ const BrewingHistory: React.FC<BrewingHistoryProps> = ({
       // 调用导出组件函数
       await exportSelectedNotes({
         selectedNotes,
+        notesData: sortNotes(
+          notes,
+          isDateImageFlowMode ? 'time_desc' : sortOption
+        ),
+        equipmentNames,
+        coffeeBeans,
+        settings,
+        viewMode,
+        tableVisibleColumns: effectiveTableVisibleColumns,
+        searchQuery: isSearching ? searchQuery : '',
         notesContainerRef,
         onSuccess: message => showToastMessage(message, 'success'),
         onInfo: message => showToastMessage(message, 'info'),

@@ -120,6 +120,7 @@ interface NotesListViewProps {
   onNoteClick: (note: BrewingNote) => void;
   onDeleteNote: (noteId: string) => Promise<void>;
   isShareMode?: boolean;
+  isExportMode?: boolean;
   selectedNotes?: string[];
   onToggleSelect?: (noteId: string, enterShareMode?: boolean) => void;
   searchQuery?: string;
@@ -148,6 +149,7 @@ const NotesListView: React.FC<NotesListViewProps> = ({
   onNoteClick,
   onDeleteNote,
   isShareMode = false,
+  isExportMode = false,
   selectedNotes = EMPTY_SELECTED_NOTES,
   onToggleSelect,
   searchQuery = '',
@@ -179,13 +181,15 @@ const NotesListView: React.FC<NotesListViewProps> = ({
   );
 
   const isChangeRecord = useCallback(
-    (note: BrewingNote) => isChangeRecordNote(note, settings),
-    [settings]
+    (note: BrewingNote) =>
+      isChangeRecordNote(note, isExportMode ? undefined : settings),
+    [isExportMode, settings]
   );
 
   const shouldFilterOut = useCallback(
-    (note: BrewingNote) => shouldHideNoteInList(note, settings),
-    [settings]
+    (note: BrewingNote) =>
+      !isExportMode && shouldHideNoteInList(note, settings),
+    [isExportMode, settings]
   );
 
   // 🔥 使用 useMemo 缓存分离后的笔记,避免重复计算
@@ -294,7 +298,10 @@ const NotesListView: React.FC<NotesListViewProps> = ({
         isSelected={selectedNotes.includes(note.id)}
         onToggleSelect={handleToggleSelect}
         isFirst={index === 0}
-        isLast={index === regularNotes.length - 1}
+        isExportMode={isExportMode}
+        isLast={
+          index === (isExportMode ? notes.length : regularNotes.length) - 1
+        }
         getValidTasteRatings={getValidTasteRatings}
         coffeeBeans={coffeeBeans}
         coffeeBeanLookup={coffeeBeanLookup}
@@ -309,13 +316,23 @@ const NotesListView: React.FC<NotesListViewProps> = ({
       equipmentNames,
       getValidTasteRatings,
       handleToggleSelect,
+      isExportMode,
       isShareMode,
       noteImageCounts,
+      notes.length,
       onDeleteNote,
       onNoteClick,
       regularNotes.length,
       selectedNotes,
     ]
+  );
+
+  const renderExportNote = useCallback(
+    (index: number, note: BrewingNote) =>
+      isChangeRecord(note)
+        ? renderChangeRecordNote(note)
+        : renderRegularNoteItem(index, note),
+    [isChangeRecord, renderChangeRecordNote, renderRegularNoteItem]
   );
 
   if (notes.length === 0) {
@@ -335,6 +352,15 @@ const NotesListView: React.FC<NotesListViewProps> = ({
     );
   }
 
+  if (isExportMode && viewMode !== 'table') {
+    return (
+      <>
+        {regularNotes.map((note, index) => renderRegularNoteItem(index, note))}
+        {changeRecordNotes.map(renderChangeRecordNote)}
+      </>
+    );
+  }
+
   if (viewMode === 'table') {
     return (
       <TableView
@@ -347,6 +373,7 @@ const NotesListView: React.FC<NotesListViewProps> = ({
         selectedNotes={selectedNotes}
         onToggleSelect={handleToggleSelect}
         activeNoteId={activeNoteId}
+        renderExportNote={isExportMode ? renderExportNote : undefined}
       />
     );
   }

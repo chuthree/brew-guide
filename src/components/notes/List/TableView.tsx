@@ -51,6 +51,7 @@ interface NotesTableViewProps {
   selectedNotes?: string[];
   onToggleSelect?: (noteId: string, enterShareMode?: boolean) => void;
   activeNoteId?: string | null;
+  renderExportNote?: (index: number, note: BrewingNote) => React.ReactNode;
 }
 
 const DEFAULT_SORTING: SortingState = [];
@@ -232,6 +233,7 @@ const NotesTableView: React.FC<NotesTableViewProps> = ({
   selectedNotes = [],
   onToggleSelect,
   activeNoteId,
+  renderExportNote,
 }) => {
   const [sorting, setSorting] = useState<SortingState>(loadSorting);
   const [columnSizing, setColumnSizing] =
@@ -551,6 +553,16 @@ const NotesTableView: React.FC<NotesTableViewProps> = ({
       <div className="flex h-32 items-center justify-center text-xs leading-relaxed font-medium text-neutral-600 dark:text-neutral-400">
         [ 暂无冲煮记录，请点击下方按钮添加 ]
       </div>
+    );
+  }
+
+  if (renderExportNote) {
+    return (
+      <>
+        {table
+          .getRowModel()
+          .rows.map((row, index) => renderExportNote(index, row.original))}
+      </>
     );
   }
 

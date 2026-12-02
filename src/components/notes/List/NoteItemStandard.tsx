@@ -29,6 +29,7 @@ const NoteItemStandard: React.FC<NoteItemProps> = ({
   onEdit: _onEdit,
   onDelete: _onDelete,
   isShareMode = false,
+  isExportMode = false,
   isSelected = false,
   onToggleSelect,
   isLast = false,
@@ -51,7 +52,10 @@ const NoteItemStandard: React.FC<NoteItemProps> = ({
     if (note.image) return [note.image];
     return [];
   }, [note.images, note.image]);
-  const noteImages = useBrewingNoteImages(note.id, inlineNoteImages);
+  const noteImages = useBrewingNoteImages(
+    isExportMode ? undefined : note.id,
+    inlineNoteImages
+  );
   const noteImage = noteImages[0];
 
   // 预先计算一些条件，避免在JSX中重复计算
@@ -165,7 +169,7 @@ const NoteItemStandard: React.FC<NoteItemProps> = ({
 
   return (
     <div
-      className={`group flex cursor-pointer gap-3 px-6 py-5 ${!isLast ? 'border-b border-neutral-200/50 dark:border-neutral-800/50' : ''} note-item`}
+      className={`group flex cursor-pointer gap-3 px-6 py-5 ${!isLast ? 'border-b border-neutral-200/50 dark:border-neutral-800/50' : ''}`}
       onClick={handleNoteClick}
       data-note-id={note.id}
     >

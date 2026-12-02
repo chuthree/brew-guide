@@ -43,6 +43,7 @@ export interface NoteItemProps {
   onEdit: (note: BrewingNote) => void;
   onDelete: (noteId: string) => void;
   isShareMode?: boolean;
+  isExportMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (noteId: string, enterShareMode?: boolean) => void;
   // 是否为列表中的第一项（用于控制顶部间距）

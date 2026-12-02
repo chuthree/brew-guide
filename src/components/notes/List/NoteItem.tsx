@@ -170,6 +170,7 @@ const NoteItem: React.FC<NoteItemProps> = ({
   searchQuery = '',
   equipmentNames,
   isShareMode = false,
+  isExportMode = false,
   isSelected = false,
   onToggleSelect,
   isFirst = false,
@@ -235,7 +236,10 @@ const NoteItem: React.FC<NoteItemProps> = ({
     if (note.image) return [note.image];
     return [];
   }, [note.images, note.image]);
-  const noteImages = useBrewingNoteImages(note.id, inlineNoteImages);
+  const noteImages = useBrewingNoteImages(
+    isExportMode ? undefined : note.id,
+    inlineNoteImages
+  );
 
   // 预先计算一些条件，避免在JSX中重复计算
   const validTasteRatings = getValidTasteRatings
@@ -274,9 +278,13 @@ const NoteItem: React.FC<NoteItemProps> = ({
     beanInfo
   );
   const beanUnitPrice = getBeanUnitPrice(beanInfo);
-  const beanImage = useCoffeeBeanImage(beanInfo?.id, {
-    preferThumbnail: true,
-  });
+  const beanImage = useCoffeeBeanImage(
+    isExportMode ? undefined : beanInfo?.id,
+    {
+      preferThumbnail: true,
+      fallback: isExportMode ? beanInfo?.image : undefined,
+    }
+  );
   const beanPlaceholderInitial = beanInfo
     ? getBeanDisplayInitial(beanInfo)
     : getTextInitial(beanName) || getTextInitial(note.notes) || '豆';
@@ -442,7 +450,7 @@ const NoteItem: React.FC<NoteItemProps> = ({
   return (
     <>
       <div
-        className={`group cursor-pointer px-6 ${isFirst ? 'pt-5' : 'pt-3.5'} pb-3.5 ${!isLast ? 'border-b border-neutral-200/50 dark:border-neutral-800/50' : ''} note-item`}
+        className={`group cursor-pointer px-6 ${isFirst ? 'pt-5' : 'pt-3.5'} pb-3.5 ${!isLast ? 'border-b border-neutral-200/50 dark:border-neutral-800/50' : ''}`}
         onClick={handleNoteClick}
         data-note-id={note.id}
       >

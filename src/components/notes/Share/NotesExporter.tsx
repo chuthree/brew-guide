@@ -1,18 +1,39 @@
 'use client';
 
 import { toPng } from 'html-to-image';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import { TempFileManager } from '@/lib/utils/tempFileManager';
 import { waitForImages } from '@/lib/utils/waitForImages';
 import { getSettingsStore } from '@/lib/stores/settingsStore';
+import {
+  brewingNoteImageRepository,
+  coffeeBeanImageRepository,
+} from '@/lib/data/repositories';
+import type { BrewingNote } from '@/lib/core/config';
+import type { CoffeeBean } from '@/types/app';
+import type { SettingsOptions } from '@/components/settings/Settings';
+import type { NotesViewMode } from '../types';
+import type { NotesTableColumnKey } from '../List/tableColumns';
+import NotesListView from '../List/ListView';
 
 interface NotesExporterProps {
   selectedNotes: string[];
+  notesData: BrewingNote[];
+  equipmentNames: Record<string, string>;
+  coffeeBeans: CoffeeBean[];
+  settings?: SettingsOptions;
+  viewMode: NotesViewMode;
+  tableVisibleColumns: NotesTableColumnKey[];
+  searchQuery?: string;
   notesContainerRef: React.RefObject<HTMLDivElement | null>;
   onSuccess: (message: string) => void;
   onInfo: (message: string) => void;
   onError: (message: string) => void;
   onComplete: (completed: boolean) => void;
 }
+
+const ignoreNoteAction = async () => {};
 
 const clampRating = (value: number): number => Math.max(0, Math.min(5, value));
 
@@ -65,6 +86,13 @@ const enhanceTasteRatingsForExport = (
  */
 export async function exportSelectedNotes({
   selectedNotes,
+  notesData,
+  equipmentNames,
+  coffeeBeans,
+  settings,
+  viewMode,
+  tableVisibleColumns,
+  searchQuery = '',
   notesContainerRef,
   onSuccess,
   onInfo,
@@ -78,16 +106,64 @@ export async function exportSelectedNotes({
 
   let completed = false;
   let tempContainer: HTMLDivElement | undefined;
+  let renderContainer: HTMLDivElement | undefined;
+  let renderRoot: Root | undefined;
 
   try {
-    // 首先，从原始列表中找出选中的笔记元素
-    if (!notesContainerRef.current) {
-      onError('找不到笔记容器');
-      return;
-    }
+    const selectedNoteIds = new Set(selectedNotes);
+    const selectedNotesData = notesData.filter(note =>
+      selectedNoteIds.has(note.id)
+    );
+    const selectedBeanIds = new Set(selectedNotesData.map(note => note.beanId));
+    // 先读取图片快照，避免临时卡片的异步图片尚未出现就被克隆。
+    const [exportNotes, exportBeans] = await Promise.all([
+      brewingNoteImageRepository.mergeNotes(selectedNotesData),
+      Promise.all(
+        coffeeBeans
+          .filter(bean => selectedBeanIds.has(bean.id))
+          .map(async bean => ({
+            ...bean,
+            image: await coffeeBeanImageRepository.getSource(bean.id, {
+              preferThumbnail: true,
+            }),
+          }))
+      ),
+    ]);
+
+    renderContainer = document.createElement('div');
+    renderContainer.style.cssText = `position: absolute; left: -9999px; top: 0; width: ${notesContainerRef.current?.clientWidth || 375}px;`;
+    renderContainer.setAttribute('aria-hidden', 'true');
+    renderContainer.inert = true;
+    const sourceContainer = document.createElement('div');
+    renderContainer.appendChild(sourceContainer);
+    document.body.appendChild(renderContainer);
+    renderRoot = createRoot(sourceContainer);
+    flushSync(() => {
+      renderRoot!.render(
+        <NotesListView
+          selectedEquipment={null}
+          filterMode="date"
+          onNoteClick={ignoreNoteAction}
+          onDeleteNote={ignoreNoteAction}
+          preFilteredNotes={exportNotes}
+          equipmentNames={equipmentNames}
+          coffeeBeans={exportBeans}
+          settings={settings}
+          viewMode={viewMode}
+          tableVisibleColumns={tableVisibleColumns}
+          searchQuery={searchQuery}
+          isSearching={Boolean(searchQuery)}
+          isShareMode
+          isExportMode
+        />
+      );
+    });
 
     const allNoteElements =
-      notesContainerRef.current.querySelectorAll('.note-item');
+      sourceContainer.querySelectorAll<HTMLElement>('[data-note-id]');
+    if (allNoteElements.length !== selectedNoteIds.size) {
+      throw new Error('笔记导出内容不完整');
+    }
 
     // 创建一个临时容器用于导出
     tempContainer = document.createElement('div');
@@ -106,21 +182,10 @@ export async function exportSelectedNotes({
     }
 
     // 复制选中的笔记到临时容器
-    const selectedNoteElements: {
-      clone: HTMLElement;
-      original: HTMLElement;
-    }[] = [];
-
-    // 首先收集所有选中的笔记元素（同时保存原始元素和克隆元素）
-    allNoteElements.forEach(el => {
-      const noteId = el.getAttribute('data-note-id');
-      if (noteId && selectedNotes.includes(noteId)) {
-        selectedNoteElements.push({
-          clone: el.cloneNode(true) as HTMLElement,
-          original: el as HTMLElement,
-        });
-      }
-    });
+    const selectedNoteElements = Array.from(allNoteElements, original => ({
+      clone: original.cloneNode(true) as HTMLElement,
+      original,
+    }));
 
     // 然后处理每个笔记元素并添加到临时容器
     for (let index = 0; index < selectedNoteElements.length; index++) {
@@ -251,8 +316,7 @@ export async function exportSelectedNotes({
     await waitForImages(tempContainer);
 
     // 从 settingsStore 获取用户名
-    const settings = getSettingsStore().settings;
-    const username = settings.username?.trim() || '';
+    const username = getSettingsStore().settings.username?.trim() || '';
 
     // 添加底部标记
     const footer = document.createElement('div');
@@ -279,7 +343,7 @@ export async function exportSelectedNotes({
     tempContainer.appendChild(footer);
 
     // 添加到文档以便能够导出
-    document.body.appendChild(tempContainer);
+    renderContainer.appendChild(tempContainer);
 
     // 使用html-to-image生成PNG
     const imageData = await toPng(tempContainer, {
@@ -300,7 +364,7 @@ export async function exportSelectedNotes({
     });
 
     // 删除临时容器
-    document.body.removeChild(tempContainer);
+    tempContainer.remove();
 
     const saveOutcome = await TempFileManager.saveImageFile(
       imageData,
@@ -347,6 +411,8 @@ export async function exportSelectedNotes({
 
     onError(errorMessage);
   } finally {
+    renderRoot?.unmount();
+    renderContainer?.remove();
     tempContainer?.remove();
     onComplete(completed);
   }
