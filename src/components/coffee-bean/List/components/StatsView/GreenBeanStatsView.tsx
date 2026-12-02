@@ -581,15 +581,16 @@ const GreenBeanAttributeStats: React.FC<GreenBeanAttributeStatsProps> = ({
     return beans.filter(bean => bean.beanState === 'green');
   }, [beans]);
 
-  // 根据日期范围过滤（基于 timestamp 添加时间）
+  // 按添加时间筛选；旧数据缺少 createdAt 时沿用 timestamp。
   const filteredBeans = useMemo(() => {
     if (!selectedDate) return greenBeans;
 
     const { startTime, endTime } = getTimeRange(selectedDate, dateGroupingMode);
 
     return greenBeans.filter(bean => {
-      if (!bean.timestamp) return false;
-      return bean.timestamp >= startTime && bean.timestamp < endTime;
+      const createdAt = bean.createdAt ?? bean.timestamp;
+      if (!createdAt) return false;
+      return createdAt >= startTime && createdAt < endTime;
     });
   }, [greenBeans, selectedDate, dateGroupingMode]);
 

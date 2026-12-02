@@ -1074,7 +1074,7 @@ const BeanAttributeStats: React.FC<BeanAttributeStatsProps> = ({
     return beans.filter(bean => (bean.beanState || 'roasted') === 'roasted');
   }, [beans]);
 
-  // 根据日期范围过滤咖啡豆（基于添加时间 timestamp）
+  // 按添加时间筛选；旧数据缺少 createdAt 时沿用 timestamp。
   const filteredBeans = useMemo(() => {
     if (!selectedDate) {
       // 全部视图：不过滤
@@ -1083,10 +1083,10 @@ const BeanAttributeStats: React.FC<BeanAttributeStatsProps> = ({
 
     const { startTime, endTime } = getTimeRange(selectedDate, dateGroupingMode);
 
-    // 过滤咖啡豆（基于 timestamp 添加时间）
     return roastedBeans.filter(bean => {
-      if (!bean.timestamp) return false;
-      return bean.timestamp >= startTime && bean.timestamp < endTime;
+      const createdAt = bean.createdAt ?? bean.timestamp;
+      if (!createdAt) return false;
+      return createdAt >= startTime && createdAt < endTime;
     });
   }, [roastedBeans, selectedDate, dateGroupingMode]);
   // 计算产地统计
