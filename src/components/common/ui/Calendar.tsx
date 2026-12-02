@@ -270,7 +270,7 @@ export function Calendar({
 
   // 处理年份选择
   const handleYearSelect = (year: number) => {
-    const newDate = new Date(currentMonth);
+    const newDate = startOfMonth(currentMonth);
     newDate.setFullYear(year);
     setCurrentMonth(newDate);
     setShowYearPicker(false);
@@ -278,7 +278,7 @@ export function Calendar({
 
   // 处理月份选择
   const handleMonthSelect = (monthIndex: number) => {
-    const newDate = new Date(currentMonth);
+    const newDate = startOfMonth(currentMonth);
     newDate.setMonth(monthIndex);
     setCurrentMonth(newDate);
     setShowMonthPicker(false);
