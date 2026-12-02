@@ -84,7 +84,9 @@ export const DataManagementSection: React.FC<DataManagementSectionProps> = ({
         exportResult.mode === 'activation-required' ||
         exportResult.mode === 'cancelled'
       ) {
-        setPreparedExportData(jsonData);
+        setPreparedExportData(
+          exportResult.mode === 'activation-required' ? jsonData : undefined
+        );
         setStatus({
           type: 'info',
           message:
