@@ -28,6 +28,7 @@ interface ParamsStepProps {
   };
   onCoffeeChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRatioChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onParameterFocus: () => void;
   onGrindSizeChange: (grindSize: string) => void;
   onTempChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   // 意式机特有参数的处理函数
@@ -42,6 +43,7 @@ const ParamsStep: React.FC<ParamsStepProps> = ({
   params,
   onCoffeeChange,
   onRatioChange,
+  onParameterFocus,
   onGrindSizeChange,
   onTempChange,
   onExtractionTimeChange,
@@ -78,7 +80,10 @@ const ParamsStep: React.FC<ParamsStepProps> = ({
               placeholder={isEspresso ? '例如：18' : '例如：15'}
               value={params.coffee.replace('g', '')}
               onChange={onCoffeeChange}
-              onFocus={e => e.target.select()}
+              onFocus={e => {
+                onParameterFocus();
+                e.target.select();
+              }}
               className="w-full border-b border-neutral-300 bg-transparent py-2 outline-hidden focus:border-neutral-800/50 dark:border-neutral-700 dark:focus:border-neutral-400"
             />
             <span className="absolute right-0 bottom-2 text-neutral-500 dark:text-neutral-400">
@@ -103,7 +108,10 @@ const ParamsStep: React.FC<ParamsStepProps> = ({
               placeholder={isEspresso ? '例如：2' : '例如：15'}
               value={params.ratio.replace('1:', '')}
               onChange={onRatioChange}
-              onFocus={e => e.target.select()}
+              onFocus={e => {
+                onParameterFocus();
+                e.target.select();
+              }}
               className="w-full border-b border-neutral-300 bg-transparent py-2 pl-6 outline-hidden focus:border-neutral-800/50 dark:border-neutral-700 dark:focus:border-neutral-400"
             />
           </div>

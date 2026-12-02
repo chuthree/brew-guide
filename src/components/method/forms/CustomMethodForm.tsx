@@ -139,6 +139,31 @@ const isValidWater = (
   return Number.isInteger(waterValue) && waterValue >= 0;
 };
 
+const isPositiveNumber = (value: number): boolean =>
+  Number.isFinite(value) && value > 0;
+
+const getParamsValidationError = (
+  params: MethodWithStages['params'],
+  isEspresso: boolean
+): string | null => {
+  const coffee = Number.parseFloat(params.coffee);
+  const ratio = Number.parseFloat(params.ratio.replace('1:', ''));
+  if (!isPositiveNumber(coffee)) return '请输入咖啡粉量';
+  if (!isPositiveNumber(ratio)) return '请输入水粉比';
+  if (
+    !isPositiveNumber(
+      isEspresso
+        ? Number((coffee * ratio).toFixed(1))
+        : Math.round(coffee * ratio)
+    ) ||
+    !isPositiveNumber(Number.parseFloat(params.water))
+  )
+    return '请输入水量';
+  if (!params.temp.trim()) return '请输入水温';
+  if (!params.grindSize.trim()) return '请输入研磨度';
+  return null;
+};
+
 // 使用从 types.ts 导入的类型定义
 // MethodWithStages 替代 _Method
 // Stage 替代 _Stage
@@ -240,6 +265,7 @@ const CustomMethodForm = React.forwardRef<
     const inputRef = useRef<HTMLInputElement>(null);
     const stagesContainerRef = useRef<HTMLDivElement>(null);
     const newStageRef = useRef<HTMLDivElement>(null);
+    const stageWaterRatiosRef = useRef<(number | undefined)[]>([]);
 
     // ===== 工具函数 =====
 
@@ -616,6 +642,15 @@ const CustomMethodForm = React.forwardRef<
 
     const handleSubmit = useCallback(
       async (skipStages = false) => {
+        const paramsError = getParamsValidationError(
+          method.params,
+          isEspressoMachine(customEquipment)
+        );
+        if (paramsError) {
+          showToast({ type: 'error', title: paramsError });
+          return;
+        }
+
         // 创建一个方法的深拷贝，以便修改
         const finalMethod = JSON.parse(
           JSON.stringify(method)
@@ -722,170 +757,55 @@ const CustomMethodForm = React.forwardRef<
       ]
     );
 
-    const handleCoffeeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const coffee = e.target.value;
-      // 根据咖啡粉量和水粉比计算总水量
-      const ratio = method.params.ratio.replace('1:', '');
-      let totalWater = '';
+    const handleParameterFocus = useCallback(() => {
+      const totalWater = Number.parseFloat(method.params.water);
+      // 同次输入使用固定比例；重新聚焦时纳入用户最新的步骤编辑。
+      stageWaterRatiosRef.current = method.params.stages.map(stage => {
+        const water = Number.parseFloat(stage.water ?? '');
+        return isPositiveNumber(totalWater) && Number.isFinite(water)
+          ? water / totalWater
+          : undefined;
+      });
+    }, [method.params.stages, method.params.water]);
 
-      if (coffee && ratio) {
-        totalWater = `${Math.round(parseFloat(coffee) * parseFloat(ratio))}g`;
+    const handleParameterChange = (key: 'coffee' | 'ratio', value: string) => {
+      const params = {
+        ...method.params,
+        [key]: value ? (key === 'coffee' ? `${value}g` : `1:${value}`) : '',
+      };
+      const coffee = Number.parseFloat(params.coffee);
+      const ratio = Number.parseFloat(params.ratio.replace('1:', ''));
+      const isEspresso = isEspressoMachine(customEquipment);
+      const water = isEspresso
+        ? Number((coffee * ratio).toFixed(1))
+        : Math.round(coffee * ratio);
+
+      if (
+        isPositiveNumber(coffee) &&
+        isPositiveNumber(ratio) &&
+        isPositiveNumber(water)
+      ) {
+        const totalWater = `${water}g`;
+        params.water = totalWater;
+        if (isEspresso) params.liquidWeight = totalWater;
+        params.stages = params.stages.map((stage, index) => {
+          if (isEspresso) {
+            return stage.pourType === 'extraction'
+              ? { ...stage, water: totalWater }
+              : stage;
+          }
+          const proportion = stageWaterRatiosRef.current[index];
+          if (
+            stage.pourType === 'bypass' ||
+            stage.pourType === 'wait' ||
+            proportion === undefined
+          )
+            return stage;
+          return { ...stage, water: `${Math.round(proportion * water)}g` };
+        });
       }
 
-      // 获取旧总水量
-      const oldTotalWater = parseInt(
-        method.params.water.replace('g', '') || '0'
-      );
-      // 获取新总水量
-      const newTotalWater = totalWater
-        ? parseInt(totalWater.replace('g', ''))
-        : 0;
-
-      // 计算水量调整比例
-      const waterRatio =
-        oldTotalWater > 0 && newTotalWater > 0
-          ? newTotalWater / oldTotalWater
-          : 1;
-
-      // 更新所有步骤的水量（排除 Bypass 步骤）
-      const newStages = [...method.params.stages].map((stage, index) => {
-        const updatedStage = { ...stage };
-
-        // Bypass 步骤不参与自动水量调整
-        if (stage.pourType === 'bypass') {
-          return updatedStage;
-        }
-
-        if (isEspressoMachine(customEquipment)) {
-          // 意式机：只更新萃取步骤的液重与总水量相同
-          if (stage.pourType === 'extraction' && coffee && ratio) {
-            updatedStage.water = totalWater;
-          }
-        } else {
-          // 手冲模式处理
-
-          // 如果是第一个步骤，并且没有水量或水量为0，则设置默认值（咖啡粉量的2倍）
-          if (
-            index === 0 &&
-            (!updatedStage.water ||
-              parseInt((updatedStage.water as string).replace('g', '')) === 0)
-          ) {
-            if (coffee) {
-              const waterAmount = Math.round(parseFloat(coffee) * 2);
-              updatedStage.water = `${waterAmount}g`;
-            }
-          }
-          // 否则按比例更新所有步骤的水量
-          else if (updatedStage.water) {
-            const stageWater =
-              typeof updatedStage.water === 'number'
-                ? updatedStage.water
-                : parseInt(updatedStage.water.replace('g', '') || '0');
-
-            // 按比例调整水量
-            const adjustedWater = Math.round(stageWater * waterRatio);
-            updatedStage.water = `${adjustedWater}g`;
-          }
-        }
-
-        return updatedStage;
-      });
-
-      setMethod({
-        ...method,
-        params: {
-          ...method.params,
-          coffee: `${coffee}g`,
-          water: totalWater, // 更新总水量
-          liquidWeight: isEspressoMachine(customEquipment)
-            ? totalWater
-            : method.params.liquidWeight,
-          stages: newStages, // 更新步骤
-        },
-      });
-    };
-
-    const handleRatioChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const ratio = e.target.value;
-      // 根据咖啡粉量和水粉比计算总水量
-      const coffee = method.params.coffee.replace('g', '');
-      let totalWater = '';
-
-      if (coffee && ratio) {
-        totalWater = `${Math.round(parseFloat(coffee) * parseFloat(ratio))}g`;
-      }
-
-      // 获取旧总水量
-      const oldTotalWater = parseInt(
-        method.params.water.replace('g', '') || '0'
-      );
-      // 获取新总水量
-      const newTotalWater = totalWater
-        ? parseInt(totalWater.replace('g', ''))
-        : 0;
-
-      // 计算水量调整比例
-      const waterRatio =
-        oldTotalWater > 0 && newTotalWater > 0
-          ? newTotalWater / oldTotalWater
-          : 1;
-
-      // 更新所有步骤的水量（排除 Bypass 步骤）
-      const newStages = [...method.params.stages].map((stage, index) => {
-        const updatedStage = { ...stage };
-
-        // Bypass 步骤不参与自动水量调整
-        if (stage.pourType === 'bypass') {
-          return updatedStage;
-        }
-
-        if (isEspressoMachine(customEquipment)) {
-          // 意式机：只更新萃取步骤的液重与总水量相同
-          if (stage.pourType === 'extraction' && coffee && ratio) {
-            updatedStage.water = totalWater;
-          }
-        } else {
-          // 手冲模式处理
-
-          // 如果是第一个步骤，并且没有水量或水量为0，则设置默认值（咖啡粉量的2倍）
-          if (
-            index === 0 &&
-            (!updatedStage.water ||
-              parseInt((updatedStage.water as string).replace('g', '')) === 0)
-          ) {
-            if (coffee) {
-              const waterAmount = Math.round(parseFloat(coffee) * 2);
-              updatedStage.water = `${waterAmount}g`;
-            }
-          }
-          // 否则按比例更新所有步骤的水量
-          else if (updatedStage.water) {
-            const stageWater =
-              typeof updatedStage.water === 'number'
-                ? updatedStage.water
-                : parseInt(updatedStage.water.replace('g', '') || '0');
-
-            // 按比例调整水量
-            const adjustedWater = Math.round(stageWater * waterRatio);
-            updatedStage.water = `${adjustedWater}g`;
-          }
-        }
-
-        return updatedStage;
-      });
-
-      setMethod({
-        ...method,
-        params: {
-          ...method.params,
-          ratio: `1:${ratio}`,
-          water: totalWater, // 更新总水量
-          liquidWeight: isEspressoMachine(customEquipment)
-            ? totalWater
-            : method.params.liquidWeight,
-          stages: newStages, // 更新步骤
-        },
-      });
+      setMethod({ ...method, params });
     };
 
     const handleTempChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1065,8 +985,13 @@ const CustomMethodForm = React.forwardRef<
                     method.params.stages[0]?.water)
                   : undefined,
               }}
-              onCoffeeChange={handleCoffeeChange}
-              onRatioChange={handleRatioChange}
+              onParameterFocus={handleParameterFocus}
+              onCoffeeChange={e =>
+                handleParameterChange('coffee', e.target.value)
+              }
+              onRatioChange={e =>
+                handleParameterChange('ratio', e.target.value)
+              }
               onGrindSizeChange={grindSize =>
                 setMethod({
                   ...method,
@@ -1134,13 +1059,7 @@ const CustomMethodForm = React.forwardRef<
         case 'name':
           return !!method.name.trim();
         case 'params':
-          return (
-            !!method.params.coffee.trim() &&
-            !!method.params.water.trim() &&
-            !!method.params.ratio.trim() &&
-            !!method.params.temp.trim() &&
-            !!method.params.grindSize.trim()
-          );
+          return getParamsValidationError(method.params, isEspresso) === null;
         case 'stages':
           if (method.params.stages.length === 0) return false;
 
@@ -1234,12 +1153,7 @@ const CustomMethodForm = React.forwardRef<
           if (!method.name.trim()) return '请输入方案名称';
           return null;
         case 'params':
-          if (!method.params.coffee.trim()) return '请输入咖啡粉量';
-          if (!method.params.water.trim()) return '请输入水量';
-          if (!method.params.ratio.trim()) return '请输入水粉比';
-          if (!method.params.temp.trim()) return '请输入水温';
-          if (!method.params.grindSize.trim()) return '请输入研磨度';
-          return null;
+          return getParamsValidationError(method.params, isEspresso);
         case 'stages':
           if (method.params.stages.length === 0)
             return '请添加至少一个冲泡步骤';
