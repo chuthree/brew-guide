@@ -58,9 +58,10 @@ const DimensionEditorDrawer: React.FC<DimensionEditorDrawerProps> = ({
   onDelete,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const draftId = draft?.id;
 
   useEffect(() => {
-    if (!draft) return;
+    if (draftId === undefined) return;
 
     const frame = requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -68,7 +69,7 @@ const DimensionEditorDrawer: React.FC<DimensionEditorDrawerProps> = ({
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [draft]);
+  }, [draftId]);
 
   return (
     <PageStackDrawer
