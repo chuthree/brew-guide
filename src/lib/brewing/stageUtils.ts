@@ -470,20 +470,19 @@ export function applyCumulativeWaterEdit(
       ? null
       : cumulativeData[nextIndex]?.cumulativeWater || previousCumulative;
   const safeTarget = normalizeNonNegativeNumber(targetCumulativeWater);
-  const nextTarget = Math.round(
-    clamp(safeTarget, previousCumulative, maxCumulative)
-  );
+  const nextTarget = clamp(safeTarget, previousCumulative, maxCumulative);
 
+  // 去掉边界相减的浮点尾数，避免写回 100.00000000000001g。
   const nextStages = [...stages];
   nextStages[index] = {
     ...stage,
-    water: String(nextTarget - previousCumulative),
+    water: String(Number((nextTarget - previousCumulative).toFixed(10))),
   };
 
   if (nextIndex !== null && nextCumulative !== null) {
     nextStages[nextIndex] = {
       ...nextStages[nextIndex],
-      water: String(nextCumulative - nextTarget),
+      water: String(Number((nextCumulative - nextTarget).toFixed(10))),
     };
   }
 

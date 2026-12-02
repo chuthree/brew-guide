@@ -135,8 +135,11 @@ const isValidWater = (
   if (water === undefined || water === null || water === '') return false;
   const waterText = String(water).trim();
   if (!waterText) return false;
-  const waterValue = parseInt(waterText.replace('g', '') || '0');
-  return Number.isInteger(waterValue) && waterValue >= 0;
+  const waterValue =
+    pourType === 'extraction' || pourType === 'beverage'
+      ? parseFloat(waterText.replace('g', '') || '0')
+      : parseInt(waterText.replace('g', '') || '0');
+  return Number.isFinite(waterValue) && waterValue >= 0;
 };
 
 const isPositiveNumber = (value: number): boolean =>
@@ -404,10 +407,10 @@ const CustomMethodForm = React.forwardRef<
           stage => stage.pourType === 'extraction'
         );
         const liquidValue = extractionStage?.water
-          ? parseInt(String(extractionStage.water).replace('g', '') || '0')
+          ? parseFloat(String(extractionStage.water).replace('g', '') || '0')
           : 0;
 
-        if (!extractionStage || liquidValue <= 0) {
+        if (!extractionStage || !isPositiveNumber(liquidValue)) {
           return { ...params, stages };
         }
 
@@ -499,44 +502,11 @@ const CustomMethodForm = React.forwardRef<
       // 更新method状态
       newStages[index] = stage;
 
-      // 水量特殊处理 - 更新总水量
-      const updatedParams = { ...method.params, stages: newStages };
-
-      // 手冲模式：阶段水量变更时，不应该自动更新总水量
-      // 总水量应该只在用户修改咖啡粉量、水粉比时才自动计算
-      // 阶段水量是累计水量，应该受总水量限制，但不应该反过来影响总水量
-      if (field === 'water' && !isEspressoMachine(customEquipment)) {
-        // 手冲模式：不自动更新总水量，保持用户设定的总水量不变
-        // 这样确保用户的总水量设定不会因为阶段水量的修改而意外改变
-      } else if (field === 'water' && isEspressoMachine(customEquipment)) {
-        // 意式机模式：萃取步骤的液重变化时，同步更新总水量和水粉比
-        if (stage.pourType === 'extraction') {
-          // 只有当水量有效时才更新总水量和比例
-          const liquidValue = stage.water
-            ? parseInt((stage.water as string).replace('g', '') || '0')
-            : 0;
-
-          if (liquidValue > 0) {
-            updatedParams.water = stage.water as string;
-
-            // 根据咖啡粉量和液重计算新的水粉比
-            const coffee = parseFloat(method.params.coffee.replace('g', ''));
-            const liquid = liquidValue;
-
-            // 计算比值
-            const ratio = liquid / coffee;
-            // 如果比值是整数，则不显示小数点
-            const newRatio =
-              coffee > 0
-                ? `1:${Number.isInteger(ratio) ? ratio.toString() : ratio.toFixed(1)}`
-                : method.params.ratio;
-
-            updatedParams.ratio = newRatio;
-          }
-          // 如果水量为空或0，保持原有的总水量和比例不变
-        }
-        // 对于饮料类型的水量变化，不影响总水量和比例
-      }
+      // 普通方案的分段水量编辑不改变粉量和比例设定的总水量。
+      const updatedParams =
+        field === 'water' && stage.pourType === 'extraction'
+          ? syncEspressoParamsFromStages(method.params, newStages)
+          : { ...method.params, stages: newStages };
 
       setMethod({
         ...method,
@@ -844,24 +814,8 @@ const CustomMethodForm = React.forwardRef<
     const handleLiquidWeightChange = (liquidWeight: string) => {
       if (!isEspressoMachine(customEquipment)) return;
 
-      // 获取旧液重（第一个萃取步骤的水量）
-      const extractionStage = method.params.stages.find(
-        stage => stage.pourType === 'extraction'
-      );
-      const oldLiquidWeight = extractionStage?.water
-        ? typeof extractionStage.water === 'number'
-          ? extractionStage.water
-          : parseInt(extractionStage.water.replace('g', '') || '0')
-        : 0;
-
       // 获取新液重
-      const newLiquidWeight = parseInt(liquidWeight.replace('g', '') || '0');
-
-      // 计算液重调整比例
-      const _liquidRatio =
-        oldLiquidWeight > 0 && newLiquidWeight > 0
-          ? newLiquidWeight / oldLiquidWeight
-          : 1;
+      const newLiquidWeight = parseFloat(liquidWeight.replace('g', '') || '0');
 
       // 更新所有萃取步骤的水量
       const newStages = [...method.params.stages].map(stage => {

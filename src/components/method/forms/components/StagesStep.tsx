@@ -102,6 +102,7 @@ const StagesStep: React.FC<StagesStepProps> = ({
   useCumulativeMode: externalCumulativeMode,
   onCumulativeModeChange,
 }) => {
+  const isEspresso = isEspressoMachine(customEquipment);
   const innerNewStageRef = useRef<HTMLDivElement>(null);
   const [beverageSuggestions, setBeverageSuggestions] =
     useState<string[]>(PRESET_BEVERAGES);
@@ -233,13 +234,23 @@ const StagesStep: React.FC<StagesStepProps> = ({
     const waterValue =
       typeof extractionStage.water === 'number'
         ? extractionStage.water
-        : parseInt(extractionStage.water.toString().replace('g', '') || '0');
+        : parseFloat(extractionStage.water.toString().replace('g', '') || '0');
 
     return `${waterValue}g`;
   };
 
   const calculateTotalTime = () => calculateTotalDuration(stages);
   const calculateCurrentWater = () => calculateTotalWater(stages);
+
+  const parseWaterInput = (value: string) => {
+    if (isEspresso) return parseFloat(value) || 0;
+    return value.includes('.')
+      ? Math.round(parseFloat(value))
+      : parseInt(value) || 0;
+  };
+
+  const roundCalculatedWater = (value: number) =>
+    isEspresso ? Number(value.toFixed(1)) : Math.round(value);
 
   const handleWaterBlur = (index: number, value: string) => {
     setEditingWater(null);
@@ -248,15 +259,17 @@ const StagesStep: React.FC<StagesStepProps> = ({
       return;
     }
 
-    const totalWaterValue = parseInt(totalWater.replace('g', '') || '0');
+    const totalWaterValue = isEspresso
+      ? parseFloat(totalWater.replace('g', '') || '0')
+      : parseInt(totalWater.replace('g', '') || '0');
 
     const percentMatch = value.match(/^(\d+(\.\d+)?)%$/);
     if (percentMatch) {
       const percentValue = parseFloat(percentMatch[1]);
       const calculatedWater =
         totalWaterValue > 0
-          ? Math.round((percentValue / 100) * totalWaterValue)
-          : Math.round(percentValue);
+          ? roundCalculatedWater((percentValue / 100) * totalWaterValue)
+          : roundCalculatedWater(percentValue);
       if (useCumulativeMode) {
         commitWater(index, calculatedWater);
       } else {
@@ -272,7 +285,9 @@ const StagesStep: React.FC<StagesStepProps> = ({
       const multipleValue = parseFloat(multipleMatch[1]);
       const coffeeMatch = coffeeDosage.match(/(\d+(\.\d+)?)/);
       const coffeeAmount = coffeeMatch ? parseFloat(coffeeMatch[1]) : 15;
-      const calculatedWater = Math.round(multipleValue * coffeeAmount);
+      const calculatedWater = roundCalculatedWater(
+        multipleValue * coffeeAmount
+      );
       if (useCumulativeMode) {
         commitWater(index, calculatedWater);
       } else {
@@ -281,9 +296,7 @@ const StagesStep: React.FC<StagesStepProps> = ({
       return;
     }
 
-    const water = value.includes('.')
-      ? Math.round(parseFloat(value))
-      : parseInt(value) || 0;
+    const water = parseWaterInput(value);
     if (useCumulativeMode) {
       commitWater(index, water);
     } else {
@@ -299,7 +312,9 @@ const StagesStep: React.FC<StagesStepProps> = ({
     const independentValue =
       typeof stage.water === 'number'
         ? stage.water
-        : parseInt((stage.water as string).replace('g', '') || '0');
+        : isEspresso
+          ? parseFloat((stage.water as string).replace('g', '') || '0')
+          : parseInt((stage.water as string).replace('g', '') || '0');
     if (useCumulativeMode) {
       return String(cumulativeData[index]?.cumulativeWater ?? independentValue);
     }
@@ -416,9 +431,7 @@ const StagesStep: React.FC<StagesStepProps> = ({
     }
     if (value.endsWith('%')) return;
 
-    const inputCumulative = value.includes('.')
-      ? Math.round(parseFloat(value))
-      : parseInt(value) || 0;
+    const inputCumulative = parseWaterInput(value);
     commitWaterBoundary(timeData.originalIndex, inputCumulative);
   };
 
@@ -434,15 +447,17 @@ const StagesStep: React.FC<StagesStepProps> = ({
       return;
     }
 
-    const totalWaterValue = parseInt(totalWater.replace('g', '') || '0');
+    const totalWaterValue = isEspresso
+      ? parseFloat(totalWater.replace('g', '') || '0')
+      : parseInt(totalWater.replace('g', '') || '0');
 
     const percentMatch = value.match(/^(\d+(\.\d+)?)%$/);
     if (percentMatch) {
       const percentValue = parseFloat(percentMatch[1]);
       const calculatedCumulative =
         totalWaterValue > 0
-          ? Math.round((percentValue / 100) * totalWaterValue)
-          : Math.round(percentValue);
+          ? roundCalculatedWater((percentValue / 100) * totalWaterValue)
+          : roundCalculatedWater(percentValue);
       commitWaterBoundary(timeData.originalIndex, calculatedCumulative);
       return;
     }
@@ -454,14 +469,14 @@ const StagesStep: React.FC<StagesStepProps> = ({
       const multipleValue = parseFloat(multipleMatch[1]);
       const coffeeMatch = coffeeDosage.match(/(\d+(\.\d+)?)/);
       const coffeeAmount = coffeeMatch ? parseFloat(coffeeMatch[1]) : 15;
-      const calculatedCumulative = Math.round(multipleValue * coffeeAmount);
+      const calculatedCumulative = roundCalculatedWater(
+        multipleValue * coffeeAmount
+      );
       commitWaterBoundary(timeData.originalIndex, calculatedCumulative);
       return;
     }
 
-    const inputCumulative = value.includes('.')
-      ? Math.round(parseFloat(value))
-      : parseInt(value) || 0;
+    const inputCumulative = parseWaterInput(value);
     commitWaterBoundary(timeData.originalIndex, inputCumulative);
   };
 
@@ -518,9 +533,7 @@ const StagesStep: React.FC<StagesStepProps> = ({
       return;
     }
     if (value.endsWith('%')) return;
-    const water = value.includes('.')
-      ? Math.round(parseFloat(value))
-      : parseInt(value) || 0;
+    const water = parseWaterInput(value);
     if (useCumulativeMode) {
       commitWater(index, water);
     } else {
@@ -529,7 +542,6 @@ const StagesStep: React.FC<StagesStepProps> = ({
   };
 
   const pourTypeOptions = getPourTypeOptions(customEquipment);
-  const isEspresso = isEspressoMachine(customEquipment);
   const hasValve = customEquipment.hasValve;
 
   const getFieldVisibility = (pourType: string | undefined) => ({
