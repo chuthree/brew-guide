@@ -828,6 +828,15 @@ export const DataManager = {
    * @returns 重置结果
    */
   async resetAllData(): Promise<{ success: boolean; message: string }> {
+    try {
+      const { getRealtimeSyncService } = await import('@/lib/supabase/realtime');
+      await getRealtimeSyncService().disconnect();
+      // 锁外排空已开始的本地写入；清库后到达的旧任务由连接身份检查拒绝。
+      await withDataMutation(async () => {});
+    } catch (error) {
+      console.error('停止同步失败:', error);
+      return { success: false, message: '重置数据失败' };
+    }
     const { withAndroidProviderReset } =
       await import('@/lib/provider/resetBoundary');
     return withAndroidProviderReset(async () => {
@@ -934,11 +943,6 @@ export const DataManager = {
             pendingChangesCount: 0,
             isInitialSyncing: false,
           });
-
-          // 断开实时同步连接
-          const { getRealtimeSyncService } =
-            await import('@/lib/supabase/realtime');
-          await getRealtimeSyncService().disconnect();
         } catch (error) {
           console.error('重置 Store 状态失败:', error);
         }

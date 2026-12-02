@@ -70,11 +70,13 @@ export interface UpsertRecordsOptions {
 }
 
 export interface UploadSettingsDataOptions {
+  isCurrent?: () => boolean;
   /** 内容未变化时跳过 upsert，避免制造无意义的远端更新时间 */
   skipIfUnchanged?: boolean;
 }
 
 export interface DownloadSettingsDataOptions {
+  isCurrent?: () => boolean;
   /** 取消下载请求，用于移动端后台恢复时主动结束挂起的 fetch */
   signal?: AbortSignal;
 }
@@ -855,17 +857,19 @@ export async function markRecordsAsDeleted(
 // ============================================
 
 async function applySyncedRoasterLogos(
-  configs?: RoasterConfig[]
+  configs: RoasterConfig[] | undefined,
+  isCurrent?: () => boolean
 ): Promise<void> {
   if (!configs) return;
   await withDataMutation(async () => {
     const local = await appSettingsRepository.get();
-    if (!local) return;
+    if (!local || isCurrent?.() === false) return;
     const roasterConfigs = mergeRoasterLogos(local.roasterConfigs, configs);
     if (JSON.stringify(roasterConfigs) === JSON.stringify(local.roasterConfigs))
       return;
     await appSettingsRepository.save({ ...local, roasterConfigs });
     const { useSettingsStore } = await import('@/lib/stores/settingsStore');
+    if (isCurrent?.() === false) return;
     useSettingsStore.setState(state => ({
       settings: { ...state.settings, roasterConfigs },
     }));
@@ -880,8 +884,12 @@ export async function uploadSettingsData(
   options: UploadSettingsDataOptions = {}
 ): Promise<SyncOperationResult<number>> {
   const dataSections: string[] = [];
+  const assertCurrent = () => {
+    if (options.isCurrent?.() === false) throw new Error('同步连接已关闭');
+  };
 
   try {
+    assertCurrent();
     const collected = await collectLocalSettingsSyncData();
     dataSections.push(...collected.dataSections);
     const { data } = collected;
@@ -892,6 +900,7 @@ export async function uploadSettingsData(
 
     for (let attempt = 0; attempt < 3; attempt++) {
       const remote = await fetchRemoteSettingsSnapshot(client);
+      assertCurrent();
       const localSettings = data.appSettings as AppSettings | undefined;
       const remoteSettings = remote?.data?.appSettings as
         | AppSettings
@@ -920,8 +929,10 @@ export async function uploadSettingsData(
         createSettingsSyncFingerprint(remote.data) === fingerprint
       ) {
         await applySyncedRoasterLogos(
-          (mergedData.appSettings as AppSettings | undefined)?.roasterConfigs
+          (mergedData.appSettings as AppSettings | undefined)?.roasterConfigs,
+          options.isCurrent
         );
+        assertCurrent();
         persistSettingsSyncFingerprint(fingerprint);
         return { success: true, data: 0, affectedCount: 0 };
       }
@@ -954,8 +965,10 @@ export async function uploadSettingsData(
       }
       if (!result.data) continue;
       await applySyncedRoasterLogos(
-        (mergedData.appSettings as AppSettings | undefined)?.roasterConfigs
+        (mergedData.appSettings as AppSettings | undefined)?.roasterConfigs,
+        options.isCurrent
       );
+      assertCurrent();
       const count = Object.keys(mergedData).length;
       persistSettingsSyncFingerprint(fingerprint);
       return { success: true, data: count, affectedCount: count };
@@ -996,8 +1009,14 @@ export async function downloadSettingsData(
   options: DownloadSettingsDataOptions = {}
 ): Promise<SyncOperationResult<number>> {
   let currentSection = 'fetch';
+  const assertCurrent = () => {
+    if (options.signal?.aborted || options.isCurrent?.() === false) {
+      throw new Error('同步连接已关闭或下载已取消');
+    }
+  };
 
   try {
+    assertCurrent();
     let query = client
       .from(SYNC_TABLES.USER_SETTINGS)
       .select('data')
@@ -1032,6 +1051,7 @@ export async function downloadSettingsData(
 
     let count = 0;
     await withDataMutation(async () => {
+      assertCurrent();
       const settingsData = row.data as Record<string, unknown>;
       let importedSettings: AppSettings | undefined;
       let importedGrinders: Grinder[] | undefined;
@@ -1140,14 +1160,17 @@ export async function downloadSettingsData(
       }
       // Finish validation before replacing any local data.
       if (importedGrinders) {
+        assertCurrent();
         currentSection = 'grinders';
         await grinderRepository.replaceAll(importedGrinders);
         count++;
       }
       if (importedSettings) {
+        assertCurrent();
         currentSection = 'appSettings';
         await appSettingsRepository.save(importedSettings);
         const { useSettingsStore } = await import('@/lib/stores/settingsStore');
+        assertCurrent();
         useSettingsStore.setState({ settings: importedSettings });
       }
 
@@ -1160,6 +1183,7 @@ export async function downloadSettingsData(
     });
 
     const syncedLocalData = await collectLocalSettingsSyncData();
+    assertCurrent();
     if (Object.keys(syncedLocalData.data).length > 0) {
       persistSettingsSyncFingerprint(
         createSettingsSyncFingerprint(syncedLocalData.data)

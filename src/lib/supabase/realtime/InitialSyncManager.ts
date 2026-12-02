@@ -159,6 +159,7 @@ interface ProgressPatch {
 type SettingsSyncMode = 'bidirectional' | 'pull-only';
 
 interface InitialSyncOptions {
+  isCurrent?: () => boolean;
   settingsMode?: SettingsSyncMode;
   settingsDirty?: boolean;
   onFirstSync?: () => void;
@@ -445,7 +446,10 @@ export class InitialSyncManager {
 
     try {
       const result = await withTimeout(
-        downloadSettingsData(this.client, { signal: timeout.signal }),
+        downloadSettingsData(this.client, {
+          signal: timeout.signal,
+          isCurrent: () => !this.cancelled,
+        }),
         timeoutMs + 1000,
         timeoutMessage
       );
@@ -474,7 +478,7 @@ export class InitialSyncManager {
   }
 
   get cancelled() {
-    return this.aborted;
+    return this.aborted || this.options.isCurrent?.() === false;
   }
 
   /**
@@ -482,11 +486,11 @@ export class InitialSyncManager {
    */
   async performSync(): Promise<SyncStats> {
     const emptyStats: SyncStats = { uploaded: 0, downloaded: 0, deleted: 0 };
-    if (this.aborted) return emptyStats;
+    if (this.cancelled) return emptyStats;
 
     const startTime = Date.now();
     const lastSyncTime = await hydrateLastSyncTime();
-    if (this.aborted) return emptyStats;
+    if (this.cancelled) return emptyStats;
     const firstSync = lastSyncTime === 0;
 
     console.log(
@@ -542,7 +546,7 @@ export class InitialSyncManager {
       settingsFailed = true;
       errorCount++;
     }
-    if (this.aborted) return stats;
+    if (this.cancelled) return stats;
 
     const totalTaskCount = results.length + 1;
 
@@ -612,7 +616,7 @@ export class InitialSyncManager {
     }
 
     // Only a complete scan advances the cursor; changes during it remain eligible.
-    if (!this.aborted && errorCount === 0 && !settingsDeferred) {
+    if (!this.cancelled && errorCount === 0 && !settingsDeferred) {
       if (firstSync && this.options.onFirstScanComplete) {
         this.options.onFirstScanComplete(startTime);
       } else {
@@ -960,6 +964,7 @@ export class InitialSyncManager {
           }
 
           if (validRecords.length > 0) {
+            this.throwIfAborted();
             console.warn(
               `[InitialSync] ${table} 写入 ${validRecords.length} 条记录到本地 DB`
             );
@@ -1283,6 +1288,7 @@ export class InitialSyncManager {
             equipmentId: item.equipmentId,
             methods: item.methods,
           }));
+          this.throwIfAborted();
           await customMethodRepository.upsertMany(recordsForStore);
           this.options.onTransfer?.('downloaded', recordsForStore.length);
 
@@ -1381,7 +1387,10 @@ export class InitialSyncManager {
           });
 
           const result = await withTimeout(
-            uploadSettingsData(this.client, { skipIfUnchanged: true }),
+            uploadSettingsData(this.client, {
+              skipIfUnchanged: true,
+              isCurrent: () => !this.cancelled,
+            }),
             SYNC_TIMEOUT,
             '上传设置超时'
           );
@@ -1407,7 +1416,10 @@ export class InitialSyncManager {
           });
 
           const result = await withTimeout(
-            uploadSettingsData(this.client, { skipIfUnchanged: true }),
+            uploadSettingsData(this.client, {
+              skipIfUnchanged: true,
+              isCurrent: () => !this.cancelled,
+            }),
             SYNC_TIMEOUT,
             '上传设置超时'
           );
@@ -1477,7 +1489,10 @@ export class InitialSyncManager {
         });
 
         const result = await withTimeout(
-          uploadSettingsData(this.client, { skipIfUnchanged: true }),
+          uploadSettingsData(this.client, {
+            skipIfUnchanged: true,
+            isCurrent: () => !this.cancelled,
+          }),
           SYNC_TIMEOUT,
           '上传设置超时'
         );
@@ -1505,6 +1520,6 @@ export class InitialSyncManager {
   }
 
   private throwIfAborted() {
-    if (this.aborted) throw new Error('同步已取消');
+    if (this.cancelled) throw new Error('同步已取消');
   }
 }

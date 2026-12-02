@@ -310,6 +310,7 @@ export class OfflineQueueManager {
 
         try {
           const success = await processor(operation);
+          if (!isCurrent()) break;
           if (success) {
             await this.dequeue(operation.id, operation.timestamp);
             processed++;

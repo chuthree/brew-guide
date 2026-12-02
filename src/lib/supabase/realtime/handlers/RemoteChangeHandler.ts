@@ -66,13 +66,13 @@ export class RemoteChangeHandler {
    *
    * @param table - 表名
    * @param payload - Realtime payload
-   * @param _pendingLocalChanges - 旧调用方兼容参数；回流通过记录版本判断
+   * @param isCurrent - 在 mutation 边界内核验连接身份
    * @returns 是否成功处理
    */
   async handleChange(
     table: RealtimeSyncTable,
     payload: PostgresPayload,
-    _pendingLocalChanges?: Map<string, number>
+    isCurrent: () => boolean = () => true
   ): Promise<boolean> {
     const newRecord = payload.new as Record<string, unknown> | null;
     const oldRecord = payload.old as Record<string, unknown> | null;
@@ -88,13 +88,14 @@ export class RemoteChangeHandler {
         payload.eventType === 'DELETE' || newRecord?.deleted_at != null;
 
       return await withDataMutation(async () => {
+        if (!isCurrent()) return false;
         if (await offlineQueue.hasPendingDelete(table, recordId)) return false;
         if (isDelete) {
-          await this.handleDelete(table, recordId, newRecord);
+          await this.handleDelete(table, recordId, newRecord, isCurrent);
         } else {
-          await this.handleUpsert(table, recordId, newRecord);
+          await this.handleUpsert(table, recordId, newRecord, isCurrent);
         }
-        return true;
+        return isCurrent();
       });
     } catch (error) {
       console.error(
@@ -111,7 +112,8 @@ export class RemoteChangeHandler {
   private async handleDelete(
     table: RealtimeSyncTable,
     recordId: string,
-    remoteRecord: Record<string, unknown> | null
+    remoteRecord: Record<string, unknown> | null,
+    isCurrent: () => boolean
   ): Promise<void> {
     const localRecord =
       table === SYNC_TABLES.COFFEE_BEANS
@@ -133,7 +135,7 @@ export class RemoteChangeHandler {
       getLocalConflictRecord(table, recordId, localRecord)!
     );
 
-    if (remoteTime >= localTime) {
+    if (isCurrent() && remoteTime >= localTime) {
       if (table === SYNC_TABLES.CUSTOM_EQUIPMENTS) {
         await this.deleteAssociatedMethods(recordId);
         await customEquipmentRepository.delete(recordId);
@@ -161,7 +163,8 @@ export class RemoteChangeHandler {
   private async handleUpsert(
     table: RealtimeSyncTable,
     recordId: string,
-    remoteRecord: Record<string, unknown> | null
+    remoteRecord: Record<string, unknown> | null,
+    isCurrent: () => boolean
   ): Promise<void> {
     if (!remoteRecord?.data) {
       console.warn(
@@ -189,6 +192,7 @@ export class RemoteChangeHandler {
     };
 
     if (
+      isCurrent() &&
       shouldAcceptRemoteChange(
         getLocalConflictRecord(table, recordId, localRecord),
         cloudRecord as CloudRecord<{ id: string; timestamp?: number }>

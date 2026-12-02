@@ -219,6 +219,7 @@ export class RealtimeSyncService {
   private connectionAttempt: {
     url: string;
     anonKey: string;
+    revision: number;
     promise: Promise<boolean>;
   } | null = null;
 
@@ -307,30 +308,41 @@ export class RealtimeSyncService {
   }
 
   async connect(config: RealtimeSyncConfig): Promise<boolean> {
+    const pendingAttempt = this.connectionAttempt;
     const sameConfig =
       this.config?.url === config.url &&
       this.config?.anonKey === config.anonKey;
 
-    if (this.state.connectionStatus === 'connected' && sameConfig) {
+    if (
+      this.state.connectionStatus === 'connected' &&
+      sameConfig &&
+      (!pendingAttempt || pendingAttempt.revision === this.connectionRevision)
+    ) {
       return true;
     }
-    this.connectionRevision++;
+    if (
+      pendingAttempt?.url === config.url &&
+      pendingAttempt.anonKey === config.anonKey &&
+      pendingAttempt.revision === this.connectionRevision
+    ) {
+      return pendingAttempt.promise;
+    }
 
-    const pendingAttempt = this.connectionAttempt;
+    const revision = ++this.connectionRevision;
     if (pendingAttempt) {
-      if (
-        pendingAttempt.url === config.url &&
-        pendingAttempt.anonKey === config.anonKey
-      ) {
-        return pendingAttempt.promise;
-      }
-
+      this.setState({ connectionStatus: 'connecting' });
       await pendingAttempt.promise.catch(() => false);
+      if (revision !== this.connectionRevision) return false;
       return this.connect(config);
     }
 
-    const promise = this.connectOnce(config);
-    const attempt = { url: config.url, anonKey: config.anonKey, promise };
+    const promise = this.connectOnce(config, revision);
+    const attempt = {
+      url: config.url,
+      anonKey: config.anonKey,
+      revision: this.connectionRevision,
+      promise,
+    };
     this.connectionAttempt = attempt;
 
     try {
@@ -342,7 +354,10 @@ export class RealtimeSyncService {
     }
   }
 
-  private async connectOnce(config: RealtimeSyncConfig): Promise<boolean> {
+  private async connectOnce(
+    config: RealtimeSyncConfig,
+    revision: number
+  ): Promise<boolean> {
     if (
       this.config &&
       (this.config.url !== config.url || this.config.anonKey !== config.anonKey)
@@ -351,11 +366,14 @@ export class RealtimeSyncService {
     }
     // 清理旧连接（包括失败后的残留 client/channel）
     if (this.client || this.channel) {
+      revision = this.connectionRevision + 1;
       await this.disconnect(
         this.config?.url === config.url &&
           this.config?.anonKey === config.anonKey
       );
+      if (revision !== this.connectionRevision) return false;
     }
+    this.isDisconnecting = false;
 
     // 确保服务已初始化（监听器已启动）
     if (!this.isInitialized) {
@@ -379,6 +397,7 @@ export class RealtimeSyncService {
       });
 
       await this.setupRealtimeChannel();
+      if (revision !== this.connectionRevision) return false;
       // setupLocalChangeListeners 已在 initialize 中调用
       recordSupabaseDiagnosticEvent('Realtime 订阅已连接');
       this.setState({ connectionStatus: 'connected' });
@@ -387,6 +406,7 @@ export class RealtimeSyncService {
 
       // 后台执行初始同步
       const lastSyncTime = await hydrateLastSyncTime();
+      if (revision !== this.connectionRevision) return false;
       void this.performBackgroundSync(
         config.enableOfflineQueue !== false,
         lastSyncTime === 0 ? 'initial-sync' : 'background-sync'
@@ -394,6 +414,7 @@ export class RealtimeSyncService {
 
       return true;
     } catch (error) {
+      if (revision !== this.connectionRevision) return false;
       const message = error instanceof Error ? error.message : '连接失败';
       recordSupabaseDiagnosticEvent(`连接失败: ${message}`, true);
       console.error('[RealtimeSync] 连接失败:', message);
@@ -404,10 +425,29 @@ export class RealtimeSyncService {
   }
 
   async disconnect(reconnecting = false): Promise<void> {
-    this.connectionRevision++;
+    const revision = ++this.connectionRevision;
     this.isDisconnecting = true;
     this.clearReconnectTimer();
     this.activeScan?.abort();
+    const client = this.client;
+    const channel = this.channel;
+    this.client = null;
+    this.channel = null;
+    this.config = null;
+    this.connectionAttempt = null;
+    localChangeListener.stop();
+    if (this.settingsDebounceTimer) {
+      clearTimeout(this.settingsDebounceTimer);
+      this.settingsDebounceTimer = null;
+    }
+    this.isInitialized = false;
+    this.reconnectAttempts = 0;
+    this.isProcessingRemoteSettings = false;
+    this.remoteSettingsApplyPromise = null;
+    this.setState({ connectionStatus: 'disconnected', error: null });
+    const syncStore = useSyncStatusStore.getState();
+    syncStore.setRealtimeEnabled(false);
+    syncStore.setProvider('none');
     if (reconnecting) {
       finishFirstSupabaseSync(
         useFirstSupabaseSync.getState().run?.id,
@@ -419,32 +459,13 @@ export class RealtimeSyncService {
     }
 
     try {
-      if (this.channel && this.client) {
-        await this.client.removeChannel(this.channel);
-        this.channel = null;
-      } else if (this.channel) {
-        await this.channel.unsubscribe();
-        this.channel = null;
+      if (channel && client) {
+        await client.removeChannel(channel);
+      } else if (channel) {
+        await channel.unsubscribe();
       }
-
-      localChangeListener.stop();
-
-      if (this.settingsDebounceTimer) {
-        clearTimeout(this.settingsDebounceTimer);
-        this.settingsDebounceTimer = null;
-      }
-
-      this.client = null;
-      this.config = null;
-      this.isInitialized = false;
-      this.reconnectAttempts = 0;
-      this.setState({ connectionStatus: 'disconnected', error: null });
-
-      const syncStore = useSyncStatusStore.getState();
-      syncStore.setRealtimeEnabled(false);
-      syncStore.setProvider('none');
     } finally {
-      this.isDisconnecting = false;
+      if (revision === this.connectionRevision) this.isDisconnecting = false;
     }
   }
 
@@ -502,6 +523,7 @@ export class RealtimeSyncService {
   private async setupRealtimeChannel(): Promise<void> {
     if (!this.client) return;
 
+    const revision = this.connectionRevision;
     const channelName = `brew-guide-sync-${DEFAULT_USER_ID}`;
 
     this.channel = this.client
@@ -514,7 +536,8 @@ export class RealtimeSyncService {
           table: SYNC_TABLES.COFFEE_BEANS,
           filter: `user_id=eq.${DEFAULT_USER_ID}`,
         },
-        payload => this.handleRemoteChange(SYNC_TABLES.COFFEE_BEANS, payload)
+        payload =>
+          this.handleRemoteChange(SYNC_TABLES.COFFEE_BEANS, payload, revision)
       )
       .on(
         'postgres_changes',
@@ -524,7 +547,8 @@ export class RealtimeSyncService {
           table: SYNC_TABLES.BREWING_NOTES,
           filter: `user_id=eq.${DEFAULT_USER_ID}`,
         },
-        payload => this.handleRemoteChange(SYNC_TABLES.BREWING_NOTES, payload)
+        payload =>
+          this.handleRemoteChange(SYNC_TABLES.BREWING_NOTES, payload, revision)
       )
       .on(
         'postgres_changes',
@@ -535,7 +559,7 @@ export class RealtimeSyncService {
           filter: `user_id=eq.${DEFAULT_USER_ID}`,
         },
         payload =>
-          this.handleRemoteChange(SYNC_TABLES.CUSTOM_EQUIPMENTS, payload)
+          this.handleRemoteChange(SYNC_TABLES.CUSTOM_EQUIPMENTS, payload, revision)
       )
       .on(
         'postgres_changes',
@@ -545,7 +569,8 @@ export class RealtimeSyncService {
           table: SYNC_TABLES.CUSTOM_METHODS,
           filter: `user_id=eq.${DEFAULT_USER_ID}`,
         },
-        payload => this.handleRemoteChange(SYNC_TABLES.CUSTOM_METHODS, payload)
+        payload =>
+          this.handleRemoteChange(SYNC_TABLES.CUSTOM_METHODS, payload, revision)
       )
       .on(
         'postgres_changes',
@@ -555,7 +580,7 @@ export class RealtimeSyncService {
           table: SYNC_TABLES.USER_SETTINGS,
           filter: `user_id=eq.${DEFAULT_USER_ID}`,
         },
-        payload => this.handleRemoteSettingsChange(payload)
+        payload => this.handleRemoteSettingsChange(payload, revision)
       );
 
     await new Promise<void>((resolve, reject) => {
@@ -566,6 +591,14 @@ export class RealtimeSyncService {
       }, SYNC_TIMING.SUBSCRIPTION_TIMEOUT);
 
       this.channel!.subscribe(status => {
+        if (revision !== this.connectionRevision) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timeout);
+            reject(new Error('同步连接已关闭'));
+          }
+          return;
+        }
         if (status === 'SUBSCRIBED') {
           if (!settled) {
             settled = true;
@@ -639,14 +672,18 @@ export class RealtimeSyncService {
    */
   private handleRemoteChange(
     table: RealtimeSyncTable,
-    payload: PostgresPayload
+    payload: PostgresPayload,
+    revision = this.connectionRevision
   ): Promise<void> {
+    const isCurrent = () =>
+      revision === this.connectionRevision && !!this.client;
     const nextChange = this.remoteChangeQueue.then(async () => {
+      if (!isCurrent()) return;
       const success = await duringScreenWakeLock(() =>
-        remoteChangeHandler.handleChange(table, payload)
+        remoteChangeHandler.handleChange(table, payload, isCurrent)
       );
 
-      if (success) {
+      if (success && isCurrent()) {
         this.setState({ lastSyncTime: Date.now() });
       }
     });
@@ -659,18 +696,23 @@ export class RealtimeSyncService {
   }
 
   private async handleRemoteSettingsChange(
-    payload: PostgresPayload
+    payload: PostgresPayload,
+    revision = this.connectionRevision
   ): Promise<void> {
+    const client = this.client;
+    const isCurrent = () =>
+      revision === this.connectionRevision && client === this.client;
+    if (!client || !isCurrent()) return;
     if (payload.eventType === 'DELETE') return;
     if (this.isProcessingRemoteSettings) return;
 
     this.isProcessingRemoteSettings = true;
     const remoteApply = duringScreenWakeLock(async () => {
-      if (!this.client) return;
-
-      const result = await downloadSettingsData(this.client);
+      const result = await downloadSettingsData(client, { isCurrent });
+      if (!isCurrent()) return;
       assertSyncSuccess(result, '下载远端设置失败');
       await refreshSettingsStores();
+      if (!isCurrent()) return;
       this.setState({ lastSyncTime: Date.now() });
     });
     this.remoteSettingsApplyPromise = remoteApply;
@@ -678,6 +720,7 @@ export class RealtimeSyncService {
     try {
       await remoteApply;
     } catch (error) {
+      if (!isCurrent()) return;
       const message = getErrorMessage(error);
       console.error('[RealtimeSync] 处理远程设置变更失败:', error);
       useSyncStatusStore.getState().setSyncError(message);
@@ -686,7 +729,7 @@ export class RealtimeSyncService {
         this.remoteSettingsApplyPromise = null;
       }
       setTimeout(() => {
-        this.isProcessingRemoteSettings = false;
+        if (isCurrent()) this.isProcessingRemoteSettings = false;
       }, SYNC_TIMING.SETTINGS_COOLDOWN);
     }
   }
@@ -727,12 +770,15 @@ export class RealtimeSyncService {
   ): Promise<void> {
     const client = this.client;
     if (!client) return;
+    const revision = this.connectionRevision;
+    const isCurrent = () =>
+      revision === this.connectionRevision && client === this.client;
 
     if (this.syncRunPromise) {
       const differentClient = this.syncRunClient !== client;
       if (!differentClient && processQueue) this.processQueueWithScan = true;
       await this.syncRunPromise;
-      if (differentClient && client === this.client) {
+      if (differentClient && isCurrent()) {
         await this.performBackgroundSync(processQueue, phase);
       }
       return;
@@ -769,6 +815,7 @@ export class RealtimeSyncService {
         const settingsDirty = Boolean(settingsDirtyToken);
         const settingsMode = getSettingsSyncMode(phase, settingsDirty);
         const syncManager = new InitialSyncManager(client, {
+          isCurrent,
           settingsMode,
           settingsDirty,
           onFirstSync: () => {
@@ -782,13 +829,13 @@ export class RealtimeSyncService {
         });
         this.activeScan = syncManager;
         await syncManager.performSync();
-        if (syncManager.cancelled || client !== this.client) return;
+        if (syncManager.cancelled || !isCurrent()) return;
         if (
           this.processQueueWithScan ||
           (first && this.config?.enableOfflineQueue !== false)
         )
           await this.processOfflineQueue(first, retryFailedQueue);
-        if (syncManager.cancelled || client !== this.client) return;
+        if (syncManager.cancelled || !isCurrent()) return;
         if (first && firstScanTime === undefined)
           throw new Error('首次同步尚未完成');
         if (firstScanTime !== undefined) setLastSyncTime(firstScanTime);
@@ -801,7 +848,7 @@ export class RealtimeSyncService {
         syncStore.setSyncSuccess();
         finishFirstSupabaseSync(first, 'complete');
       } catch (error) {
-        if (this.activeScan?.cancelled || client !== this.client) return;
+        if (this.activeScan?.cancelled || !isCurrent()) return;
         const message = getErrorMessage(error);
         finishFirstSupabaseSync(first, 'error', message);
         console.error('[RealtimeSync] 后台同步失败:', error);
@@ -824,7 +871,11 @@ export class RealtimeSyncService {
   }
 
   private async syncSettingsUpload(): Promise<void> {
-    if (!this.client) return;
+    const client = this.client;
+    const revision = this.connectionRevision;
+    const isCurrent = () =>
+      revision === this.connectionRevision && client === this.client;
+    if (!client) return;
 
     if (this.syncRunPromise) {
       try {
@@ -853,6 +904,7 @@ export class RealtimeSyncService {
       }
     }
 
+    if (!isCurrent()) return;
     const syncStore = useSyncStatusStore.getState();
     const ownsProgress = !syncStore.supabaseSyncProgress.active;
     if (ownsProgress) {
@@ -872,11 +924,12 @@ export class RealtimeSyncService {
       const settingsDirtyToken = getSettingsDirtyToken();
       const result = await duringScreenWakeLock(() =>
         withTimeout(
-          uploadSettingsData(this.client!, { skipIfUnchanged: true }),
+          uploadSettingsData(client, { skipIfUnchanged: true, isCurrent }),
           SYNC_TIMING.SETTINGS_UPLOAD_TIMEOUT,
           '上传设置超时'
         )
       );
+      if (!isCurrent()) return;
       assertSyncSuccess(result, '上传设置失败');
       clearSettingsDirty(settingsDirtyToken);
       if (ownsProgress) {
@@ -892,6 +945,7 @@ export class RealtimeSyncService {
         syncStore.setSyncSuccess();
       }
     } catch (error) {
+      if (!isCurrent()) return;
       const message = getErrorMessage(error);
       console.error('[Sync] 设置上传失败:', error);
       if (ownsProgress) {
@@ -905,7 +959,7 @@ export class RealtimeSyncService {
       }
     } finally {
       setTimeout(() => {
-        this.isProcessingRemoteSettings = false;
+        if (isCurrent()) this.isProcessingRemoteSettings = false;
       }, SYNC_TIMING.SETTINGS_COOLDOWN);
     }
   }

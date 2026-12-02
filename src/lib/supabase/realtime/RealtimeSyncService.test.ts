@@ -186,6 +186,7 @@ describe('RealtimeSyncService.connect', () => {
   });
 
   it('serializes remote changes from different tables', async () => {
+    serviceTestAccess.client = {};
     let releaseFirstChange!: () => void;
     let markFirstStarted!: () => void;
     const firstChangeStarted = new Promise<void>(resolve => {

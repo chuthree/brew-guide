@@ -73,7 +73,7 @@ describe('RemoteChangeHandler custom equipment tombstones', () => {
       handler.handleChange(
         SYNC_TABLES.CUSTOM_EQUIPMENTS as RealtimeSyncTable,
         tombstone(2000),
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 
@@ -102,7 +102,7 @@ describe('RemoteChangeHandler custom equipment tombstones', () => {
       handler.handleChange(
         SYNC_TABLES.CUSTOM_EQUIPMENTS as RealtimeSyncTable,
         tombstone(2000),
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 
@@ -122,7 +122,7 @@ describe('RemoteChangeHandler custom equipment tombstones', () => {
       handler.handleChange(
         SYNC_TABLES.CUSTOM_EQUIPMENTS as RealtimeSyncTable,
         tombstone(2000),
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 
@@ -162,7 +162,7 @@ describe('RemoteChangeHandler custom method conflicts', () => {
           },
           old: null,
         } as unknown as RealtimePostgresChangesPayload<Record<string, unknown>>,
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 
@@ -187,7 +187,7 @@ describe('RemoteChangeHandler custom method conflicts', () => {
           },
           old: null,
         } as unknown as RealtimePostgresChangesPayload<Record<string, unknown>>,
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 
@@ -209,7 +209,7 @@ describe('RemoteChangeHandler custom method conflicts', () => {
       handler.handleChange(
         SYNC_TABLES.CUSTOM_METHODS as RealtimeSyncTable,
         tombstone(2500, equipmentId),
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 
@@ -224,7 +224,7 @@ describe('RemoteChangeHandler custom method conflicts', () => {
       handler.handleChange(
         SYNC_TABLES.CUSTOM_METHODS as RealtimeSyncTable,
         tombstone(4000, equipmentId),
-        new Map()
+        () => true
       )
     ).resolves.toBe(true);
 

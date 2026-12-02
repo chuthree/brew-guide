@@ -308,7 +308,10 @@ describe('InitialSyncManager settings sync', () => {
 
     expect(downloadSettingsData).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
+      expect.objectContaining({
+        signal: expect.any(AbortSignal),
+        isCurrent: expect.any(Function),
+      })
     );
     expect(setLastSyncTime).not.toHaveBeenCalled();
     expect(mocks.refreshSettingsStores).not.toHaveBeenCalled();
@@ -425,6 +428,7 @@ describe('InitialSyncManager settings sync', () => {
 
     expect(uploadSettingsData).toHaveBeenCalledWith(expect.anything(), {
       skipIfUnchanged: true,
+      isCurrent: expect.any(Function),
     });
     expect(downloadSettingsData).not.toHaveBeenCalled();
 
