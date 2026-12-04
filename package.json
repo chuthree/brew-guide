@@ -1,6 +1,6 @@
 {
   "name": "brew-guide",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
