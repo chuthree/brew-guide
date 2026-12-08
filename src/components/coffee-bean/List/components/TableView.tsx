@@ -957,7 +957,7 @@ const TableView: React.FC<TableViewProps> = ({
     <div className="relative h-full w-full">
       {/* 横向滚动容器 */}
       <div
-        className="scroll-with-bottom-bar h-full overflow-x-auto overflow-y-auto overscroll-none pb-20"
+        className="scroll-with-bottom-bar h-full overflow-x-auto overflow-y-auto pb-20"
         style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
         onScroll={clearHoverPreview}
       >
