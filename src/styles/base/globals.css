@@ -934,6 +934,12 @@ body[data-scroll-locked] {
   height: 100dvh;
 }
 
+@supports not (height: 100dvh) {
+  .app-viewport {
+    height: 100vh;
+  }
+}
+
 @media (display-mode: standalone) {
   .app-viewport {
     position: fixed;
