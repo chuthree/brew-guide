@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
   @Override
   protected void onCreate(android.os.Bundle savedInstanceState) {
     registerPlugin(BrewGuideGalleryPlugin.class);
+    registerPlugin(BrewGuideBeanCameraPlugin.class);
     registerPlugin(BrewGuideDocumentPlugin.class);
     registerPlugin(BrewGuideExternalLinksPlugin.class);
     registerPlugin(BrewGuideSyncHttpPlugin.class);

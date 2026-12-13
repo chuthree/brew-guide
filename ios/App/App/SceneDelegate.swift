@@ -49,6 +49,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 class MigrationBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(BrewGuideDocumentPlugin())
+        bridge?.registerPluginInstance(BrewGuideBeanCameraPlugin())
     }
 }
 

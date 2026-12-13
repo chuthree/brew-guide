@@ -2,6 +2,7 @@ import {
   APP_IMAGE_MIME_TYPE,
   JPEG_IMAGE_MIME_TYPE,
 } from '@/lib/images/imageFormat';
+import { RECOGNITION_MAX_EDGE } from '@/lib/images/imagePolicy';
 import { readRecognitionSourceImage } from '@/lib/api/shared/recognitionUpload.js';
 import { getImageFileNameForMimeType } from '@/lib/images/stillImageUpload.js';
 
@@ -138,7 +139,7 @@ export async function smartCompress(file: File): Promise<File> {
 
   // 对大图压到更温和的体积，避免小字和细线信息损失过多
   const compressed = await encodeImage(await readFileAsDataUrl(sourceFile), {
-    maxWidthOrHeight: 1600,
+    maxWidthOrHeight: RECOGNITION_MAX_EDGE,
     initialQuality: 0.82,
     fileType: JPEG_IMAGE_MIME_TYPE,
     maxSizeMB: 0.6,

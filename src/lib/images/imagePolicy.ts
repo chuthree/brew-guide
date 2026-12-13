@@ -1,4 +1,6 @@
 /** Shared image compression policy for all execution platforms. */
+export const RECOGNITION_MAX_EDGE = 1600;
+
 /** Shared by bean upload UI and MCP; keep the same compression policy. */
 export const BEAN_IMAGE_COMPRESSION_OPTIONS = {
   maxSizeMB: 0.1,
