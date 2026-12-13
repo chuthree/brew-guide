@@ -140,7 +140,6 @@ vi.mock('@/lib/utils/exportUtils', () => ({
   copyToClipboard: vi.fn(),
 }));
 
-
 vi.mock('@/lib/data/repositories', () => ({
   ...mocks.repositories,
 }));
@@ -535,7 +534,12 @@ describe('InitialSyncManager settings sync', () => {
         success: true,
         data:
           table === SYNC_TABLES.COFFEE_BEANS
-            ? downloaded.map(record => ({ id: record.id, data: record }))
+            ? downloaded.map(record => ({
+                id: record.id,
+                data: record,
+                updated_at: new Date(record.timestamp).toISOString(),
+                deleted_at: null,
+              }))
             : [],
         affectedCount:
           table === SYNC_TABLES.COFFEE_BEANS ? downloaded.length : 0,

@@ -2,7 +2,7 @@ import type { CustomEquipmentRepository } from '@/lib/data/contracts';
 import type { CustomEquipment } from '@/lib/core/config';
 import { decodeCustomEquipment, encodeCustomEquipment } from '../codecs';
 import type { CustomEquipmentRow } from '../schemaV1';
-import type { SqliteDriver, SqliteExecutor } from '../driver';
+import type { SqliteExecutor } from '../driver';
 import { countTable, placeholders, queryOptionalRow } from './sqlHelpers';
 
 async function listCustomEquipment(
@@ -73,7 +73,7 @@ async function deleteManyCustomEquipment(
 }
 
 export function createSqliteCustomEquipmentRepository(
-  driver: SqliteDriver
+  driver: SqliteExecutor
 ): CustomEquipmentRepository {
   return {
     list: () => listCustomEquipment(driver),

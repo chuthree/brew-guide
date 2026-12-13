@@ -15,8 +15,12 @@ import {
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type Method, type CustomEquipment } from '@/lib/core/config';
-import { customMethodRepository } from '@/lib/data/repositories';
+import {
+  catalogPersistence,
+  customMethodRepository,
+} from '@/lib/data/repositories';
 import { RecordConflictError, stableSnapshot } from '@/lib/data/recordConflict';
+import { nextVersion } from '@/lib/equipment/catalog';
 import { nanoid } from 'nanoid';
 import {
   isLegacyFormat,
@@ -49,8 +53,8 @@ interface CustomMethodStore {
     equipmentId: string,
     methodId: string,
     updates: Partial<Method>,
-    expectedRecord?: Method
-  ) => Promise<Method | null>;
+    expectedRecord: Method
+  ) => Promise<Method>;
   deleteMethod: (equipmentId: string, methodId: string) => Promise<boolean>;
 
   // 批量操作
@@ -59,7 +63,6 @@ interface CustomMethodStore {
     methods: Method[]
   ) => Promise<void>;
   reorderMethods: (equipmentId: string, methods: Method[]) => Promise<void>;
-  deleteMethodsForEquipment: (equipmentId: string) => Promise<void>;
 
   // 查询
   getMethodById: (equipmentId: string, methodId: string) => Method | undefined;
@@ -126,22 +129,24 @@ function ensureMethodId(method: Method): Method {
   return processedMethod;
 }
 
-/**
- * 去重方案（基于ID）
- */
-function deduplicateMethods(methods: Method[]): Method[] {
-  const seen = new Map<string, Method>();
+export function prepareImportedMethods(methods: Method[]): Method[] {
+  const normalized = methods.map(ensureMethodId);
+  if (new Set(normalized.map(method => method.id)).size !== normalized.length)
+    throw new RecordConflictError('导入的方案 ID 重复，请检查导入文件。');
+  return normalized;
+}
 
-  for (const method of methods) {
-    const methodWithId = ensureMethodId(method);
-    const key = methodWithId.id || methodWithId.name;
-    // 如果已存在，优先保留有ID的
-    if (!seen.has(key) || methodWithId.id) {
-      seen.set(key, methodWithId);
-    }
-  }
-
-  return Array.from(seen.values());
+async function changeMethods(
+  equipmentId: string,
+  action: 'create' | 'update' | 'set' | 'reorder',
+  change: (current: Method[]) => Method[]
+) {
+  const { methods, queued } = await catalogPersistence.changeMethods(
+    equipmentId,
+    change
+  );
+  publishMethods(equipmentId, methods, action, queued);
+  return methods;
 }
 
 /**
@@ -166,10 +171,7 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
 
             // 转换为记录格式，同时检测并迁移旧格式数据
             const methodsByEquipment: Record<string, Method[]> = {};
-            const equipmentsToUpdate: Array<{
-              equipmentId: string;
-              methods: Method[];
-            }> = [];
+            const equipmentsToUpdate: typeof methodsData = [];
 
             for (const item of methodsData) {
               const originalMethods = item.methods;
@@ -184,7 +186,7 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
               // 如果发生了迁移，记录需要更新的数据
               if (hasMigration) {
                 equipmentsToUpdate.push({
-                  equipmentId: item.equipmentId,
+                  ...item,
                   methods: processedMethods,
                 });
               }
@@ -236,7 +238,7 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
                     `[CustomMethodStore] 迁移并持久化器具 ${equipmentId} 的方案数据`
                   );
                 }
-                await customMethodRepository.save({ equipmentId, methods });
+                await customMethodRepository.save({ ...data, methods });
               }
 
               set(state => ({
@@ -260,37 +262,16 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
         },
 
         addMethod: async (equipmentId, methodData) => {
-          const newMethod: Method = {
+          const method = {
             ...methodData,
             id: generateMethodId(),
             timestamp: Date.now(),
-          } as Method;
-
-          try {
-            const currentMethods = get().methodsByEquipment[equipmentId] || [];
-            const updatedMethods = [...currentMethods, newMethod];
-            const uniqueMethods = deduplicateMethods(updatedMethods);
-
-            await customMethodRepository.save({
-              equipmentId,
-              methods: uniqueMethods,
-            });
-
-            set(state => ({
-              methodsByEquipment: {
-                ...state.methodsByEquipment,
-                [equipmentId]: uniqueMethods,
-              },
-            }));
-
-            // 触发变化事件
-            dispatchMethodChanged('create', equipmentId, uniqueMethods);
-
-            return newMethod;
-          } catch (error) {
-            console.error('[CustomMethodStore] addMethod failed:', error);
-            throw error;
-          }
+          };
+          await changeMethods(equipmentId, 'create', current => [
+            ...current,
+            method,
+          ]);
+          return method;
         },
 
         updateMethod: async (
@@ -299,78 +280,42 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
           updates,
           expectedRecord
         ) => {
-          const currentMethods = expectedRecord
-            ? ((await customMethodRepository.get(equipmentId))?.methods ?? [])
-            : get().methodsByEquipment[equipmentId] || [];
-          const existingMethod = currentMethods.find(m => m.id === methodId);
-          if (
-            expectedRecord &&
-            stableSnapshot(existingMethod) !== stableSnapshot(expectedRecord)
-          ) {
-            throw new RecordConflictError();
-          }
-          if (!existingMethod) return null;
-
-          const updatedMethod: Method = {
-            ...existingMethod,
-            ...updates,
-            id: methodId,
-            timestamp: Date.now(),
-          };
-
-          try {
-            const updatedMethods = currentMethods.map(m =>
-              m.id === methodId ? updatedMethod : m
-            );
-
-            await customMethodRepository.save({
-              equipmentId,
-              methods: updatedMethods,
-            });
-
-            set(state => ({
-              methodsByEquipment: {
-                ...state.methodsByEquipment,
-                [equipmentId]: updatedMethods,
-              },
-            }));
-
-            // 触发变化事件
-            dispatchMethodChanged('update', equipmentId, updatedMethods);
-
-            return updatedMethod;
-          } catch (error) {
-            console.error('[CustomMethodStore] updateMethod failed:', error);
-            throw error;
-          }
+          const methods = await changeMethods(
+            equipmentId,
+            'update',
+            current => {
+              const existing = current.find(item => item.id === methodId);
+              if (
+                !existing ||
+                stableSnapshot(existing) !== stableSnapshot(expectedRecord)
+              ) {
+                throw new RecordConflictError();
+              }
+              return current.map(item =>
+                item.id === methodId
+                  ? {
+                      ...item,
+                      ...updates,
+                      id: methodId,
+                      timestamp: nextVersion(item.timestamp),
+                    }
+                  : item
+              );
+            }
+          );
+          return methods.find(item => item.id === methodId)!;
         },
 
         deleteMethod: async (equipmentId, methodId) => {
           try {
-            const currentMethods = get().methodsByEquipment[equipmentId] || [];
-            const updatedMethods = currentMethods.filter(
-              m => m.id !== methodId
-            );
-
-            if (updatedMethods.length > 0) {
-              await customMethodRepository.save({
-                equipmentId,
-                methods: updatedMethods,
-              });
-            } else {
-              await customMethodRepository.delete(equipmentId);
-            }
-
-            set(state => ({
-              methodsByEquipment: {
-                ...state.methodsByEquipment,
-                [equipmentId]: updatedMethods,
-              },
-            }));
-
-            // 触发变化事件
-            dispatchMethodChanged('delete', equipmentId, updatedMethods);
-
+            await changeMethods(equipmentId, 'set', current => {
+              const next = current.filter(
+                item => (item.id || item.name) !== methodId
+              );
+              if (current.length === next.length)
+                throw new RecordConflictError();
+              return next;
+            });
             return true;
           } catch (error) {
             console.error('[CustomMethodStore] deleteMethod failed:', error);
@@ -379,88 +324,25 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
         },
 
         setMethodsForEquipment: async (equipmentId, methods) => {
-          try {
-            const methodsWithIds = methods.map(ensureMethodId);
-            const uniqueMethods = deduplicateMethods(methodsWithIds);
-
-            await customMethodRepository.save({
-              equipmentId,
-              methods: uniqueMethods,
-            });
-
-            set(state => ({
-              methodsByEquipment: {
-                ...state.methodsByEquipment,
-                [equipmentId]: uniqueMethods,
-              },
-            }));
-
-            // 触发变化事件
-            dispatchMethodChanged('set', equipmentId, uniqueMethods);
-          } catch (error) {
-            console.error(
-              '[CustomMethodStore] setMethodsForEquipment failed:',
-              error
-            );
-            throw error;
-          }
+          await changeMethods(equipmentId, 'set', () =>
+            prepareImportedMethods(methods)
+          );
         },
 
         reorderMethods: async (equipmentId, methods) => {
-          try {
-            const currentMethods = get().methodsByEquipment[equipmentId] || [];
-            const currentById = new Map(
-              currentMethods.map(method => [method.id || method.name, method])
+          await changeMethods(equipmentId, 'reorder', current => {
+            const remaining = new Map(
+              current.map(item => [item.id || item.name, item])
             );
-            const orderedMethods = methods
-              .map(method => currentById.get(method.id || method.name))
-              .filter((method): method is Method => Boolean(method));
-            const orderedIds = new Set(
-              orderedMethods.map(method => method.id || method.name)
-            );
-            const missingMethods = currentMethods.filter(
-              method => !orderedIds.has(method.id || method.name)
-            );
-            const nextMethods = [...orderedMethods, ...missingMethods];
-
-            await customMethodRepository.save({
-              equipmentId,
-              methods: nextMethods,
-            });
-
-            set(state => ({
-              methodsByEquipment: {
-                ...state.methodsByEquipment,
-                [equipmentId]: nextMethods,
-              },
-            }));
-
-            dispatchMethodChanged('reorder', equipmentId, nextMethods);
-          } catch (error) {
-            console.error('[CustomMethodStore] reorderMethods failed:', error);
-            throw error;
-          }
-        },
-
-        deleteMethodsForEquipment: async equipmentId => {
-          try {
-            await customMethodRepository.delete(equipmentId);
-
-            set(state => {
-              const newMethodsByEquipment = { ...state.methodsByEquipment };
-              delete newMethodsByEquipment[equipmentId];
-              return { methodsByEquipment: newMethodsByEquipment };
-            });
-
-            // 触发变化事件
-            dispatchMethodChanged('delete', equipmentId, []);
-          } catch (error) {
-            console.error(
-              '[CustomMethodStore] deleteMethodsForEquipment failed:',
-              error
-            );
-            throw error;
-          }
+            const ordered: Method[] = [];
+            for (const item of methods) {
+              const id = item.id || item.name;
+              const latest = remaining.get(id);
+              if (latest) ordered.push(latest);
+              remaining.delete(id);
+            }
+            return [...ordered, ...remaining.values()];
+          });
         },
 
         getMethodById: (equipmentId, methodId) => {
@@ -485,33 +367,33 @@ export const useCustomMethodStore = create<CustomMethodStore>()(
         'deleteMethod',
         'setMethodsForEquipment',
         'reorderMethods',
-        'deleteMethodsForEquipment',
         'refreshMethods',
       ]
     )
   )
 );
 
-/**
- * 触发方案变化事件
- * 与其他 Store 保持一致的事件格式：包含 action 字段
- */
-function dispatchMethodChanged(
-  action: 'create' | 'update' | 'delete' | 'set' | 'reorder',
+export function publishMethods(
   equipmentId: string,
-  methods: Method[]
-): void {
+  methods: Method[],
+  action: 'create' | 'update' | 'delete' | 'set' | 'reorder',
+  queued: boolean
+) {
+  useCustomMethodStore.setState(state => {
+    const methodsByEquipment = { ...state.methodsByEquipment };
+    if (action !== 'delete') methodsByEquipment[equipmentId] = methods;
+    else delete methodsByEquipment[equipmentId];
+    return { methodsByEquipment };
+  });
   if (typeof window !== 'undefined') {
-    // 主事件：统一格式，包含 action
     window.dispatchEvent(
       new CustomEvent('customMethodDataChanged', {
-        detail: { action, equipmentId, methods },
-      })
-    );
-    // 兼容旧事件
-    window.dispatchEvent(
-      new CustomEvent('customMethodsChanged', {
-        detail: { equipmentId },
+        detail: {
+          action,
+          equipmentId,
+          methods,
+          queued,
+        },
       })
     );
   }
@@ -536,48 +418,6 @@ async function loadCustomMethodsInMutation(): Promise<
 }
 
 /**
- * 便捷函数：保存或更新方案
- * 兼容旧的 saveCustomMethod 调用方式
- */
-async function saveMethodInMutation(
-  equipmentId: string,
-  method: Method,
-  editingMethodId?: string
-): Promise<Method> {
-  const store = getCustomMethodStore();
-
-  if (editingMethodId) {
-    // 更新现有方案
-    const updated = await callStoreActionInMutation(
-      store.updateMethod,
-      equipmentId,
-      editingMethodId,
-      method
-    );
-    if (updated) return updated;
-    // 如果找不到，作为新方案添加
-  }
-
-  // 如果方案已有ID，尝试更新
-  if (method.id) {
-    const existingMethods = store.getMethodsForEquipment(equipmentId);
-    const exists = existingMethods.some(m => m.id === method.id);
-    if (exists) {
-      const updated = await callStoreActionInMutation(
-        store.updateMethod,
-        equipmentId,
-        method.id,
-        method
-      );
-      if (updated) return updated;
-    }
-  }
-
-  // 添加新方案
-  return callStoreActionInMutation(store.addMethod, equipmentId, method);
-}
-
-/**
  * 便捷函数：删除方案（兼容旧 API）
  */
 async function deleteCustomMethodInMutation(
@@ -588,44 +428,23 @@ async function deleteCustomMethodInMutation(
   return callStoreActionInMutation(store.deleteMethod, equipmentId, methodId);
 }
 
-/**
- * 便捷函数：保存自定义方案（兼容旧 API 签名）
- */
 async function saveCustomMethodInMutation(
-  arg1: Method | string,
-  arg2: string | null | Method,
-  _customMethods?: Record<string, Method[]>,
-  editingMethod?: Method
-): Promise<Method | null> {
-  // 处理新旧两种调用方式
-  let equipmentId: string;
-  let method: Method;
-
-  if (typeof arg1 === 'string') {
-    // 新方式: saveCustomMethod(equipmentId, method)
-    equipmentId = arg1;
-    method = arg2 as Method;
-  } else {
-    // 旧方式: saveCustomMethod(method, selectedEquipment, customMethods, editingMethod)
-    method = arg1;
-    equipmentId = arg2 as string;
-  }
-
-  if (!equipmentId) {
-    console.error('[saveCustomMethod] 缺少器具ID');
-    return null;
-  }
-
-  if (editingMethod?.id) {
-    return callStoreActionInMutation(
-      getCustomMethodStore().updateMethod,
-      equipmentId,
-      editingMethod.id,
-      method,
-      editingMethod
-    );
-  }
-  return callStoreActionInMutation(saveMethod, equipmentId, method);
+  equipmentId: string,
+  method: Method,
+  original?: Method
+): Promise<Method> {
+  if (!equipmentId) throw new Error('未选择器具');
+  const store = getCustomMethodStore();
+  if (!original)
+    return callStoreActionInMutation(store.addMethod, equipmentId, method);
+  if (!original.id) throw new RecordConflictError();
+  return callStoreActionInMutation(
+    store.updateMethod,
+    equipmentId,
+    original.id,
+    method,
+    original
+  );
 }
 
 /**
@@ -670,17 +489,12 @@ export async function exportEquipmentToFile(
  */
 export const copyEquipmentToClipboard = exportEquipmentToFile;
 
-export const {
-  loadCustomMethods,
-  saveMethod,
-  deleteCustomMethod,
-  saveCustomMethod,
-} = coordinateStoreActions(
-  {
-    loadCustomMethods: loadCustomMethodsInMutation,
-    saveMethod: saveMethodInMutation,
-    deleteCustomMethod: deleteCustomMethodInMutation,
-    saveCustomMethod: saveCustomMethodInMutation,
-  },
-  ['loadCustomMethods', 'saveMethod', 'deleteCustomMethod', 'saveCustomMethod']
-);
+export const { loadCustomMethods, deleteCustomMethod, saveCustomMethod } =
+  coordinateStoreActions(
+    {
+      loadCustomMethods: loadCustomMethodsInMutation,
+      deleteCustomMethod: deleteCustomMethodInMutation,
+      saveCustomMethod: saveCustomMethodInMutation,
+    },
+    ['loadCustomMethods', 'deleteCustomMethod', 'saveCustomMethod']
+  );

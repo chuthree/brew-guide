@@ -107,11 +107,14 @@ import BrewingNoteFormModal from '@/components/notes/Form/BrewingNoteFormModal';
 import CoffeeBeans from '@/components/coffee-bean/List';
 import { useCoffeeBeanStore } from '@/lib/stores/coffeeBeanStore';
 import { useBrewingNoteStore } from '@/lib/stores/brewingNoteStore';
+import { useCustomEquipmentStore } from '@/lib/stores/customEquipmentStore';
+import { useCustomMethodStore } from '@/lib/stores/customMethodStore';
 import {
-  saveCustomEquipment,
-  deleteCustomEquipment,
-  useCustomEquipmentStore,
-} from '@/lib/stores/customEquipmentStore';
+  isPresetId,
+  type EquipmentSave,
+  type EquipmentDraft,
+  type EquipmentEditor,
+} from '@/lib/equipment/catalog';
 import { useDataLayer } from '@/providers/DataLayerProvider';
 import LegacyDataNoticeDrawer from '@/components/common/modals/LegacyDataNoticeDrawer';
 import { showToast } from '@/components/common/feedback/LightToast';
@@ -130,7 +133,6 @@ import {
   BackupReminderType,
 } from '@/lib/utils/backupReminderUtils';
 import type { BeanReadyReminderItem } from '@/lib/utils/beanReadyReminderUtils';
-import { getEquipmentById } from '@/lib/utils/equipmentUtils';
 import {
   IOS_TRANSITION_CONFIG,
   getParentPageStyle,
@@ -786,11 +788,12 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     showComplete,
     setShowComplete,
     methodType,
+    customMethodsOnly,
     setMethodType,
     countdownTime,
     setCountdownTime,
     customMethods,
-    setCustomMethods,
+    customEquipments,
     selectedCoffeeBean,
     selectedCoffeeBeanData,
     selectedCoffeeBeanCreatedFromSearch,
@@ -998,20 +1001,8 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     [executeHideMethod]
   );
 
-  const customEquipments = useCustomEquipmentStore(state => state.equipments);
-  const loadEquipments = useCustomEquipmentStore(state => state.loadEquipments);
-  const refreshEquipments = useCustomEquipmentStore(
-    state => state.refreshEquipments
-  );
-  const [showEquipmentForm, setShowEquipmentForm] = useState(false);
-  const [editingEquipment, setEditingEquipment] = useState<
-    CustomEquipment | undefined
-  >(undefined);
-  // 用于导入器具后回填数据到添加器具表单
-  const [pendingImportEquipment, setPendingImportEquipment] = useState<{
-    equipment: CustomEquipment;
-    methods?: Method[];
-  } | null>(null);
+  const [equipmentEditor, setEquipmentEditor] =
+    useState<EquipmentEditor | null>(null);
   const [showEquipmentManagement, setShowEquipmentManagement] = useState(false);
   const [showLegacyDataNotice, setShowLegacyDataNotice] = useState(false);
   const [hasLegacyDataNotice, setHasLegacyDataNotice] = useState(false);
@@ -1191,44 +1182,27 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     prevMainTabRef,
   ]);
 
-  // 加载自定义器具
+  // Startup initializes both stores. Bulk imports and resets write outside them.
   useEffect(() => {
-    void loadEquipments().catch(error => {
-      if (process.env.NODE_ENV === 'development') {
-        console.error('加载自定义器具失败:', error);
-      }
-    });
-
-    const handleEquipmentUpdate = () => {
-      void refreshEquipments().catch(error => {
-        if (process.env.NODE_ENV === 'development') {
-          console.error('刷新自定义器具失败:', error);
-        }
-      });
+    const refreshEquipment = () => {
+      void useCustomEquipmentStore
+        .getState()
+        .refreshEquipments()
+        .catch(console.error);
     };
-
-    const handleStorageChange = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      if (
-        customEvent.detail?.key === 'allData' ||
-        customEvent.detail?.key === 'customEquipments'
-      ) {
-        loadEquipments();
-      }
+    const refreshMethods = () => {
+      void useCustomMethodStore
+        .getState()
+        .refreshMethods()
+        .catch(console.error);
     };
-
-    // 器具 Store 是 UI 的唯一数据源；外部批量导入/重置时重新读取持久化数据。
-    window.addEventListener('customEquipmentUpdate', handleEquipmentUpdate);
-    window.addEventListener('storage:changed', handleStorageChange);
-
+    window.addEventListener('customEquipmentUpdate', refreshEquipment);
+    window.addEventListener('customMethodUpdate', refreshMethods);
     return () => {
-      window.removeEventListener(
-        'customEquipmentUpdate',
-        handleEquipmentUpdate
-      );
-      window.removeEventListener('storage:changed', handleStorageChange);
+      window.removeEventListener('customEquipmentUpdate', refreshEquipment);
+      window.removeEventListener('customMethodUpdate', refreshMethods);
     };
-  }, [loadEquipments, refreshEquipments]);
+  }, []);
 
   const contentHooks = useBrewingContent({
     selectedEquipment,
@@ -1903,26 +1877,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     brewingStartStep,
   ]);
 
-  const handleMethodTypeChange = useCallback(
-    (type: 'common' | 'custom') => {
-      const customEquipment = customEquipments.find(
-        e => e.id === selectedEquipment || e.name === selectedEquipment
-      );
-
-      if (
-        customEquipment &&
-        customEquipment.animationType === 'custom' &&
-        type === 'common'
-      ) {
-        // 自定义预设器具仅支持自定义方案
-        return;
-      }
-
-      setMethodType(type);
-    },
-    [customEquipments, selectedEquipment, setMethodType]
-  );
-
   const [isCoffeeBrewed, setIsCoffeeBrewed] = useState(showComplete);
   const completionNoteIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -2254,31 +2208,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
         setIsCoffeeBrewed(false);
       }
 
-      // 确保有有效的设备选择
-      if (!selectedEquipment || selectedEquipment.trim() === '') {
-        console.error('尝试选择方法但没有有效的设备选择:', {
-          selectedEquipment,
-          index,
-          methodType,
-        });
-        // 尝试从缓存恢复设备选择
-        const { getSelectedEquipmentPreference } =
-          await import('@/lib/hooks/useBrewingState');
-        const cachedEquipment = getSelectedEquipmentPreference();
-        if (cachedEquipment) {
-          console.warn('从缓存恢复设备选择:', cachedEquipment);
-          // 直接使用handleEquipmentSelect来恢复状态
-          handleEquipmentSelect(cachedEquipment);
-          // 延迟执行方法选择，等待设备状态更新
-          setTimeout(() => {
-            handleMethodSelectWrapper(index, step);
-          }, 100);
-          return;
-        } else {
-          console.error('无法恢复设备选择，缓存中也没有设备信息');
-          return;
-        }
-      }
+      if (!selectedEquipment) return;
 
       // 确定使用哪种方法类型：
       // 1. 优先使用step中明确指定的方法类型（使用类型断言访问explicitMethodType）
@@ -2302,7 +2232,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
       setIsCoffeeBrewed,
       selectedEquipment,
       methodType,
-      handleEquipmentSelect,
     ]
   );
 
@@ -2868,28 +2797,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     [handleBeanListChange]
   );
 
-  const handleEquipmentSelectWithName = useCallback(
-    (equipmentIdOrName: string) => {
-      // 使用统一工具函数获取器具信息
-      const equipment = getEquipmentById(equipmentIdOrName, customEquipments);
-      const equipmentId = equipment?.id || equipmentIdOrName;
-      const isCustomPresetEquipment =
-        equipment &&
-        'animationType' in equipment &&
-        equipment.animationType === 'custom';
-
-      if (isCustomPresetEquipment) {
-        setMethodType('custom');
-        // 检测到自定义预设器具，已自动切换到自定义方案模式
-      }
-
-      handleEquipmentSelect(equipmentId);
-
-      // 设备选择完成
-    },
-    [handleEquipmentSelect, customEquipments, setMethodType]
-  );
-
   useEffect(() => {
     const preventScrollOnInputs = (e: TouchEvent) => {
       const target = e.target as HTMLElement;
@@ -2938,17 +2845,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
       await loadSettingsFromStore();
     } catch (error) {
       console.error('[page] handleDataChange: 加载设置失败', error);
-    }
-
-    try {
-      const methods = await import('@/lib/stores/customMethodStore').then(
-        ({ loadCustomMethods }) => {
-          return loadCustomMethods();
-        }
-      );
-      setCustomMethods(methods);
-    } catch {
-      // 静默处理错误
     }
 
     setSelectedMethod(null);
@@ -3026,7 +2922,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     const handleEquipmentSelection = (e: CustomEvent) => {
       const { equipmentName } = e.detail;
       if (equipmentName) {
-        handleEquipmentSelectWithName(equipmentName);
+        handleEquipmentSelect(equipmentName);
       }
     };
 
@@ -3049,7 +2945,7 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     // 方案类型切换
     const handleMethodTypeEvent = (e: CustomEvent) => {
       if (e.detail) {
-        handleMethodTypeChange(e.detail);
+        setMethodType(e.detail);
       }
     };
 
@@ -3108,14 +3004,14 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
   }, [
     navigateToStep,
     handleCoffeeBeanSelect,
-    handleEquipmentSelectWithName,
+    handleEquipmentSelect,
     methodType,
     selectedEquipment,
     customMethods,
     customEquipments,
     handleMethodSelectWrapper,
     setActiveMainTab,
-    handleMethodTypeChange,
+    setMethodType,
   ]);
 
   // 冲煮页面历史栈管理 - 使用统一的多步骤历史栈系统
@@ -3394,43 +3290,18 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     };
   }, [supportAfterAdd]);
 
-  const handleSaveEquipment = async (
-    equipment: CustomEquipment,
-    methods?: Method[]
-  ) => {
-    try {
-      const presetEquipment = equipmentList.find(
-        preset => preset.id === equipment.id
-      );
-
-      if (presetEquipment) {
-        const nextName = equipment.name.trim();
-        const currentSettings = useSettingsStore.getState().settings;
-        const equipmentNameOverrides = {
-          ...(currentSettings.equipmentNameOverrides || {}),
-        };
-
-        if (!nextName || nextName === presetEquipment.name) {
-          delete equipmentNameOverrides[presetEquipment.id];
-        } else {
-          equipmentNameOverrides[presetEquipment.id] = nextName;
-        }
-
-        await useSettingsStore.getState().updateSettings({
-          equipmentNameOverrides,
-        });
-        return;
-      }
-
-      await saveCustomEquipment(equipment, methods);
-
-      // 不再在这里自动关闭表单，让模态框通过历史栈管理自己控制
-      // setShowEquipmentForm(false);
-      // setEditingEquipment(undefined);
-    } catch (_error) {
-      // 保存器具失败
-      alert('保存器具失败，请重试');
+  const handleSaveEquipment = async (command: EquipmentSave) => {
+    if (command.kind === 'edit' && isPresetId(command.original.id)) {
+      await useSettingsStore
+        .getState()
+        .renamePresetEquipment(
+          command.original.id,
+          command.original.name,
+          command.draft.name
+        );
+      return;
     }
+    await useCustomEquipmentStore.getState().saveEquipment(command);
   };
 
   const handleDeleteEquipment = async (equipment: CustomEquipment) => {
@@ -3439,7 +3310,13 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
       itemType: '器具',
       onConfirm: async () => {
         try {
-          await deleteCustomEquipment(equipment.id);
+          if (
+            !(await useCustomEquipmentStore
+              .getState()
+              .deleteEquipment(equipment.id))
+          ) {
+            alert('删除器具失败，请重试');
+          }
         } catch (error) {
           if (process.env.NODE_ENV === 'development') {
             console.error('删除器具失败:', error);
@@ -3452,19 +3329,9 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
   };
 
   // 器具管理抽屉相关处理函数
-  const handleAddEquipment = () => {
-    setEditingEquipment(undefined);
-    setPendingImportEquipment(null); // 清除待回填数据
-    setShowEquipmentForm(true);
-    // 不再关闭器具管理抽屉，保持层级结构
-  };
-
-  const handleEditEquipment = (equipment: CustomEquipment) => {
-    setEditingEquipment(equipment);
-    setPendingImportEquipment(null); // 清除待回填数据
-    setShowEquipmentForm(true);
-    // 不再关闭器具管理抽屉，保持层级结构
-  };
+  const handleAddEquipment = () => setEquipmentEditor({ kind: 'create' });
+  const handleEditEquipment = (original: CustomEquipment) =>
+    setEquipmentEditor({ kind: 'edit', original });
 
   const handleShareEquipment = async (equipment: CustomEquipment) => {
     try {
@@ -3499,84 +3366,17 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
     }
   };
 
-  useEffect(() => {
-    if (selectedEquipment) {
-      const isCustomPresetEquipment = customEquipments.some(
-        e =>
-          (e.id === selectedEquipment || e.name === selectedEquipment) &&
-          e.animationType === 'custom'
-      );
-
-      if (isCustomPresetEquipment && methodType !== 'custom') {
-        setMethodType('custom');
-        // 设备改变：检测到自定义预设器具，已自动切换到自定义方案模式
-      }
-    }
-  }, [selectedEquipment, customEquipments, methodType, setMethodType]);
-
   // 处理从导入文件回填数据到添加器具表单
   const handleImportEquipmentToForm = (
-    equipment: CustomEquipment,
+    equipment: EquipmentDraft,
     methods?: Method[]
   ) => {
-    // 存储导入的数据，等待回填到表单
-    setPendingImportEquipment({ equipment, methods });
-    // 确保添加器具表单是打开的
-    if (!showEquipmentForm) {
-      setShowEquipmentForm(true);
-    }
+    setEquipmentEditor(current =>
+      current?.kind === 'create'
+        ? { kind: 'import', draft: equipment, methods }
+        : current
+    );
   };
-
-  // 加载自定义方法
-  useEffect(() => {
-    const loadMethods = async () => {
-      try {
-        const methods = await import('@/lib/stores/customMethodStore').then(
-          ({ loadCustomMethods }) => {
-            return loadCustomMethods();
-          }
-        );
-        setCustomMethods(methods);
-      } catch (error) {
-        // Log error in development only
-        if (process.env.NODE_ENV === 'development') {
-          console.error('加载自定义方法失败:', error);
-        }
-      }
-    };
-
-    // 添加自定义方法更新事件监听器
-    const handleMethodUpdate = () => {
-      loadMethods();
-    };
-
-    // 添加数据变更事件监听器
-    const handleStorageChange = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      if (
-        customEvent.detail?.key === 'allData' ||
-        customEvent.detail?.key?.startsWith('customMethods')
-      ) {
-        loadMethods();
-      }
-    };
-
-    loadMethods();
-
-    // 添加事件监听（监听多个事件名以确保兼容）
-    window.addEventListener('customMethodUpdate', handleMethodUpdate);
-    window.addEventListener('customMethodsChanged', handleMethodUpdate);
-    window.addEventListener('customMethodDataChanged', handleMethodUpdate);
-    window.addEventListener('storage:changed', handleStorageChange);
-
-    // 清理事件监听
-    return () => {
-      window.removeEventListener('customMethodUpdate', handleMethodUpdate);
-      window.removeEventListener('customMethodsChanged', handleMethodUpdate);
-      window.removeEventListener('customMethodDataChanged', handleMethodUpdate);
-      window.removeEventListener('storage:changed', handleStorageChange);
-    };
-  }, [setCustomMethods]);
 
   // 添加导航栏替代头部相关状态
   const [alternativeHeaderContent, setAlternativeHeaderContent] =
@@ -3815,12 +3615,9 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
         onToggleViewDropdown={handleToggleViewDropdown}
         onBeanViewChange={handleBeanViewChange}
         customEquipments={customEquipments}
-        onEquipmentSelect={handleEquipmentSelectWithName}
-        onAddEquipment={() => setShowEquipmentForm(true)}
-        onEditEquipment={equipment => {
-          setEditingEquipment(equipment);
-          setShowEquipmentForm(true);
-        }}
+        onEquipmentSelect={handleEquipmentSelect}
+        onAddEquipment={handleAddEquipment}
+        onEditEquipment={handleEditEquipment}
         onDeleteEquipment={handleDeleteEquipment}
         onShareEquipment={handleShareEquipment}
         onBackClick={requestBrewingBack}
@@ -4059,9 +3856,6 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
                   resetBrewingState={resetBrewingState}
                   customEquipments={customEquipments}
                   expandedStages={expandedStagesRef.current}
-                  setShowEquipmentForm={setShowEquipmentForm}
-                  setEditingEquipment={setEditingEquipment}
-                  handleDeleteEquipment={handleDeleteEquipment}
                 />
               </div>
 
@@ -4117,13 +3911,8 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
                 <MethodTypeSelector
                   methodType={methodType}
                   settings={settings}
-                  onSelectMethodType={handleMethodTypeChange}
-                  hideSelector={customEquipments.some(
-                    e =>
-                      (e.id === selectedEquipment ||
-                        e.name === selectedEquipment) &&
-                      e.animationType === 'custom'
-                  )}
+                  onSelectMethodType={setMethodType}
+                  hideSelector={customMethodsOnly}
                 />
               )}
             </div>
@@ -4791,12 +4580,12 @@ const PourOverRecipes = ({ initialHasBeans }: { initialHasBeans: boolean }) => {
         onOpenBeanDetailFromRelated={handleOpenBeanDetailFromRelated}
         setNoteDetailData={setNoteDetailData}
         // 器具相关
-        showEquipmentForm={showEquipmentForm}
-        setShowEquipmentForm={setShowEquipmentForm}
-        editingEquipment={editingEquipment}
-        setEditingEquipment={setEditingEquipment}
-        pendingImportEquipment={pendingImportEquipment}
-        setPendingImportEquipment={setPendingImportEquipment}
+        equipmentEditor={equipmentEditor}
+        onCloseEquipmentEditor={() =>
+          setEquipmentEditor(current =>
+            current === equipmentEditor ? null : current
+          )
+        }
         showEquipmentManagement={showEquipmentManagement}
         setShowEquipmentManagement={setShowEquipmentManagement}
         handleSaveEquipment={handleSaveEquipment}

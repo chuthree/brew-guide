@@ -1,3 +1,6 @@
+import { createCatalogPersistence } from '../catalogPersistence';
+import { getAppSettings } from './repositories/appSettings';
+import { insertOperation } from './repositories/offlineQueue';
 import type { DataRepositories } from '@/lib/data/repositories';
 import { createSqliteDataImportPersistence } from './dataImportPersistence';
 import { createSqliteRoastingPersistence } from './persistence/roastingPersistence';
@@ -22,6 +25,22 @@ export function createSqliteRuntimeRepositories(
 ): DataRepositories {
   const imageServices = createSqliteImageDataServices(driver, fileStore);
   const repositories = {
+    catalogPersistence: createCatalogPersistence(work =>
+      driver.transaction(async tx =>
+        work({
+          equipment: createSqliteCustomEquipmentRepository(tx),
+          methods: createSqliteCustomMethodRepository(tx),
+          settings: await getAppSettings(tx),
+          async replacePending(operation) {
+            await tx.execute(
+              "DELETE FROM pending_operations WHERE table_name = ? AND record_id = ? AND operation_type IN ('upsert', 'delete')",
+              [operation.table, operation.recordId]
+            );
+            await insertOperation(tx, operation);
+          },
+        })
+      )
+    ),
     dataImportPersistence: createSqliteDataImportPersistence(driver, fileStore),
     roastingPersistence: createSqliteRoastingPersistence(driver, fileStore),
     appSettingsRepository: createSqliteAppSettingsRepository(driver),

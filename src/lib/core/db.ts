@@ -7,7 +7,8 @@ import type {
   BusinessReceipt,
   BusinessPublication,
 } from '@/lib/data/business/types';
-import { BrewingNote, Method, CustomEquipment } from './config';
+import { BrewingNote, CustomEquipment } from './config';
+import type { CustomMethodRecord } from '@/lib/data/contracts';
 import { CoffeeBean } from '@/types/app';
 import type {
   AppSettings,
@@ -67,10 +68,7 @@ export class BrewGuideDB extends Dexie {
 
   // 器具与方案表
   customEquipments!: Dexie.Table<CustomEquipment, string>;
-  customMethods!: Dexie.Table<
-    { equipmentId: string; methods: Method[] },
-    string
-  >;
+  customMethods!: Dexie.Table<CustomMethodRecord, string>;
 
   // 磨豆机表
   grinders!: Dexie.Table<Grinder, string>;

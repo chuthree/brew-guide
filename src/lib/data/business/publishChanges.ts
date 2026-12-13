@@ -85,12 +85,11 @@ export async function publishBusinessChanges(
       error: null,
     });
     for (const change of changes.filter(change => change.entity === 'method')) {
-      const methods =
-        rows.find(row => row.equipmentId === change.id)?.methods ?? [];
+      const collection = rows.find(row => row.equipmentId === change.id);
       emit('customMethodDataChanged', {
-        action: methods.length ? 'set' : 'delete',
+        action: collection ? 'set' : 'delete',
         equipmentId: change.id,
-        methods,
+        methods: collection?.methods ?? [],
         source: 'local',
       });
       emit('customMethodsChanged', { equipmentId: change.id });

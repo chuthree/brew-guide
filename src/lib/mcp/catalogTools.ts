@@ -1,6 +1,7 @@
 import { projectCatalogPreferences as catalogPreferences } from './catalogPreferences';
 import { validateCatalogMethod as validateMethod } from './methodValidation';
 import { resolveNoteMethodPreset } from './notePreset';
+import { methodVersion, nextVersion } from '@/lib/equipment/catalog';
 import { getPourTypeOptions } from '@/lib/utils/equipmentUtils';
 import { MCP_SVG_MAX_BYTES, normalizeEquipmentSvgFields } from './svgAssets';
 import {
@@ -708,6 +709,7 @@ async function mutateMethodLifecycle(
       ...parent,
       equipmentId,
       methods: order.map(id => list[ids.indexOf(id)]),
+      timestamp: nextVersion(methodVersion(parent)),
     };
     if (list.length) await saveMethods(tx, after);
     return {
@@ -767,6 +769,7 @@ async function mutateMethodLifecycle(
       ...before,
       equipmentId: targetEquipmentId,
       methods: [...(before?.methods || []), method],
+      timestamp: nextVersion(methodVersion(before)),
     };
     await saveMethods(tx, after);
     return {
@@ -963,14 +966,12 @@ export async function mutateCatalogTool(
       const remaining = parent!.methods.filter(
         (method, index) => (method.id || `legacy:${index}`) !== args.id
       );
-      const after = remaining.length
-        ? { ...parent!, methods: remaining }
-        : null;
-      if (after) await saveMethods(tx, after);
-      else
-        await tx.execute('DELETE FROM custom_methods WHERE equipment_id = ?', [
-          equipmentId,
-        ]);
+      const after = {
+        ...parent!,
+        methods: remaining,
+        timestamp: nextVersion(methodVersion(parent)),
+      };
+      await saveMethods(tx, after);
       changes.push({
         entity: 'method',
         id: equipmentId,
@@ -1078,7 +1079,12 @@ export async function mutateCatalogTool(
       : parent!.methods.map((item, index) =>
           (item.id || `legacy:${index}`) === args.id ? method : item
         );
-    const after = { ...parent, equipmentId, methods: next };
+    const after = {
+      ...parent,
+      equipmentId,
+      methods: next,
+      timestamp: nextVersion(methodVersion(parent)),
+    };
     await saveMethods(tx, after);
     changes.push({
       entity: 'method',

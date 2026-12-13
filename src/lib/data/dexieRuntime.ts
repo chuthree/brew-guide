@@ -1,5 +1,6 @@
 import { configureBusinessHistoryMaintenance } from '@/lib/data/business/maintenance';
-import { dbUtils } from '@/lib/core/db';
+import { createCatalogPersistence } from './catalogPersistence';
+import { db, dbUtils } from '@/lib/core/db';
 import { createDexieDataImportPersistence } from './adapters/dexie/dataImportPersistence';
 import { recordCrashCheckpoint } from '@/lib/app/crashDiagnostics';
 import { brewingNoteMaintenance as dexieBrewingNoteMaintenance } from '@/lib/data/adapters/dexie/brewingNoteMaintenance';
@@ -30,6 +31,30 @@ import { configureRepositories } from '@/lib/data/repositories';
 import { roastingPersistence } from './adapters/dexie/roastingPersistence';
 
 const dexieRepositories = {
+  catalogPersistence: createCatalogPersistence(work =>
+    db.transaction(
+      'rw',
+      [
+        db.customEquipments,
+        db.customMethods,
+        db.appSettings,
+        db.pendingOperations,
+      ],
+      async () =>
+        work({
+          equipment: dexieCustomEquipmentRepository,
+          methods: dexieCustomMethodRepository,
+          settings: await dexieAppSettingsRepository.get(),
+          async replacePending(operation) {
+            await db.pendingOperations
+              .where({ table: operation.table, recordId: operation.recordId })
+              .and(row => row.type === 'upsert' || row.type === 'delete')
+              .delete();
+            await dexieOfflineQueueRepository.add(operation);
+          },
+        })
+    )
+  ),
   dataImportPersistence: createDexieDataImportPersistence(),
   roastingPersistence,
   appSettingsRepository: dexieAppSettingsRepository,

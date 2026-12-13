@@ -21,6 +21,7 @@ import {
   type FlavorDimension,
   type RoasterConfig,
 } from '@/lib/data/models';
+import { RecordConflictError } from '@/lib/data/recordConflict';
 import { equipmentList } from '@/lib/core/config';
 import { LayoutSettings } from '@/components/brewing/Timer/Settings';
 import {
@@ -75,6 +76,11 @@ interface SettingsStore {
   ) => Promise<void>;
 
   // 隐藏器具/方案管理
+  renamePresetEquipment: (
+    id: string,
+    originalName: string,
+    name: string
+  ) => Promise<void>;
   hideEquipment: (equipmentId: string) => Promise<void>;
   unhideEquipment: (equipmentId: string) => Promise<void>;
   hideMethod: (equipmentId: string, methodId: string) => Promise<void>;
@@ -366,6 +372,22 @@ export const useSettingsStore = create<SettingsStore>()(
           };
           await callStoreActionInMutation(get().updateSettings, {
             supabaseSync: newSupabaseSettings as AppSettings['supabaseSync'],
+          });
+        },
+
+        renamePresetEquipment: async (id, originalName, name) => {
+          const preset = equipmentList.find(item => item.id === id);
+          const overrides = { ...get().settings.equipmentNameOverrides };
+          if (
+            !preset ||
+            (overrides[id]?.trim() || preset.name) !== originalName
+          ) {
+            throw new RecordConflictError();
+          }
+          if (!name.trim() || name.trim() === preset.name) delete overrides[id];
+          else overrides[id] = name.trim();
+          await callStoreActionInMutation(get().updateSettings, {
+            equipmentNameOverrides: overrides,
           });
         },
 
@@ -696,6 +718,7 @@ export const useSettingsStore = create<SettingsStore>()(
         'updateS3SyncSettings',
         'updateWebDAVSyncSettings',
         'updateSupabaseSyncSettings',
+        'renamePresetEquipment',
         'hideEquipment',
         'unhideEquipment',
         'hideMethod',

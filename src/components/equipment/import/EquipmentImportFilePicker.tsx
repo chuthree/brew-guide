@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { equipmentDraft, type EquipmentDraft } from '@/lib/equipment/catalog';
 import { type CustomEquipment, type Method } from '@/lib/core/config';
 import { showToast } from '@/components/common/feedback/LightToast';
 
@@ -15,35 +16,9 @@ export interface EquipmentImportFilePickerHandle {
 }
 
 interface EquipmentImportFilePickerProps {
-  onImport: (equipment: CustomEquipment, methods?: Method[]) => void;
+  onImport: (equipment: EquipmentDraft, methods?: Method[]) => void;
   existingEquipments?: CustomEquipment[];
 }
-
-const buildImportedEquipment = (
-  equipment: CustomEquipment
-): CustomEquipment => ({
-  id:
-    equipment.id ||
-    `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-  name: equipment.name,
-  isCustom: true,
-  animationType: equipment.animationType,
-  hasValve: equipment.hasValve || false,
-  customShapeSvg: equipment.customShapeSvg,
-  customValveSvg: equipment.customValveSvg,
-  customValveOpenSvg: equipment.customValveOpenSvg,
-  customPourAnimations: equipment.customPourAnimations || [],
-});
-
-const buildImportedMethods = (methods?: Method[]) =>
-  Array.isArray(methods)
-    ? methods.map(method => ({
-        ...method,
-        id:
-          method.id ||
-          `method-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-      }))
-    : undefined;
 
 const EquipmentImportFilePicker = forwardRef<
   EquipmentImportFilePickerHandle,
@@ -83,14 +58,11 @@ const EquipmentImportFilePicker = forwardRef<
           );
         }
 
-        onImport(
-          buildImportedEquipment(exportData.equipment),
-          buildImportedMethods(exportData.methods)
-        );
+        onImport(equipmentDraft(exportData.equipment), exportData.methods);
 
         showToast({
           type: 'success',
-          title: '器具导入成功',
+          title: '已填入器具信息，保存后完成导入',
           duration: 2000,
         });
       } catch (error) {

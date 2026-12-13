@@ -1,36 +1,23 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import { Method, CustomEquipment } from '@/lib/core/config';
+import { useState, useCallback, useRef } from 'react';
+import type { Method } from '@/lib/core/config';
 import { CoffeeBean } from '@/types/app';
 import {
-  loadCustomMethods,
   saveCustomMethod as apiSaveCustomMethod,
   deleteCustomMethod as apiDeleteCustomMethod,
   useCustomMethodStore,
 } from '@/lib/stores/customMethodStore';
-import { loadCustomEquipments } from '@/lib/stores/customEquipmentStore';
+import { useCustomEquipmentStore } from '@/lib/stores/customEquipmentStore';
 import { NavigationOptions, BREWING_STEP_TABS } from '../brewing/constants';
-import { getStringState, saveStringState } from '@/lib/core/statePersistence';
 import {
   getMainTabPreference,
   saveMainTabPreference,
 } from '@/lib/navigation/navigationCache';
-import { getEquipmentIdByName } from '@/lib/utils/equipmentUtils';
+import {
+  getEquipmentById,
+  getEquipmentIdByName,
+} from '@/lib/utils/equipmentUtils';
 import { MethodType } from '@/lib/types/method';
 import { useEquipmentStore } from '@/lib/stores/equipmentStore';
-
-// 器具选择缓存
-const MODULE_NAME = 'brewing-equipment';
-const DEFAULT_EQUIPMENT = 'V60';
-
-export const getSelectedEquipmentPreference = (): string => {
-  return getStringState(MODULE_NAME, 'selectedEquipment', DEFAULT_EQUIPMENT);
-};
-
-export const saveSelectedEquipmentPreference = (equipmentId: string): void => {
-  saveStringState(MODULE_NAME, 'selectedEquipment', equipmentId);
-  // 同步更新 Zustand store，实现跨组件实时同步
-  useEquipmentStore.getState().setSelectedEquipment(equipmentId);
-};
 
 // 定义标签类型
 export type TabType = '咖啡豆' | '方案' | '注水' | '记录';
@@ -119,21 +106,10 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
     setSelectedCoffeeBeanCreatedFromSearch,
   ] = useState(false);
 
-  const [selectedEquipment, setSelectedEquipment] = useState<string | null>(
-    getSelectedEquipmentPreference()
+  const selectedEquipment = useEquipmentStore(state => state.selectedEquipment);
+  const setSelectedEquipment = useEquipmentStore(
+    state => state.setSelectedEquipment
   );
-
-  // 🎯 订阅 Zustand store，实现与笔记表单的双向同步
-  const equipmentFromStore = useEquipmentStore(
-    state => state.selectedEquipment
-  );
-
-  // 当 store 中的器具变化时，同步到本地状态
-  useEffect(() => {
-    if (equipmentFromStore && equipmentFromStore !== selectedEquipment) {
-      setSelectedEquipment(equipmentFromStore);
-    }
-  }, [equipmentFromStore]);
 
   const [selectedMethod, setSelectedMethod] = useState<Method | null>(null);
   const [currentBrewingMethod, setCurrentBrewingMethod] =
@@ -144,13 +120,18 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
   const [showHistory, setShowHistory] = useState(false);
   const [showComplete, setShowComplete] = useState(false);
 
-  const [methodType, setMethodType] = useState<MethodType>('common');
+  const [preferredMethodType, setMethodType] = useState<MethodType>('common');
 
   const [countdownTime, setCountdownTime] = useState<number | null>(null);
   const [isPourVisualizerPreloaded] = useState(false);
-  const [customMethods, setCustomMethods] = useState<Record<string, Method[]>>(
-    {}
+  const customMethods = useCustomMethodStore(state => state.methodsByEquipment);
+  const customEquipments = useCustomEquipmentStore(state => state.equipments);
+  const customMethodsOnly = customEquipments.some(
+    item => item.id === selectedEquipment && item.animationType === 'custom'
   );
+  const methodType: MethodType = customMethodsOnly
+    ? 'custom'
+    : preferredMethodType;
 
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [editingMethod, setEditingMethod] = useState<Method | undefined>(
@@ -161,28 +142,6 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
 
   // 在PourOverRecipes组件的开头添加前一个标签的引用
   const prevMainTabRef = useRef<MainTabType | null>(null);
-
-  // 添加自定义器具状态
-  const [customEquipments, setCustomEquipments] = useState<CustomEquipment[]>(
-    []
-  );
-
-  // 加载自定义器具
-  useEffect(() => {
-    const loadEquipments = async () => {
-      try {
-        const equipments = await loadCustomEquipments();
-        setCustomEquipments(equipments);
-      } catch (error) {
-        console.error('加载自定义器具失败:', error);
-      }
-    };
-
-    loadEquipments();
-  }, []);
-
-  // 监听器具缓存变化，实现跨组件同步
-  // 移除复杂的缓存事件监听系统
 
   // 简化的步骤导航函数 - 使用统一的导航管理
   const navigateToStep = useCallback(
@@ -235,10 +194,6 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
       if (preserveMethod && selectedMethod) {
         navigateToStep('brewing');
       } else {
-        const cachedEquipment = getSelectedEquipmentPreference();
-        if (cachedEquipment) {
-          setSelectedEquipment(cachedEquipment);
-        }
         navigateToStep('method');
       }
     },
@@ -262,9 +217,10 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
       }
 
       // 设置器具 - 使用统一工具函数
-      const equipment = getEquipmentIdByName(equipmentName, customEquipments);
+      const equipment =
+        getEquipmentById(equipmentName, customEquipments)?.id ??
+        getEquipmentIdByName(equipmentName, customEquipments);
       setSelectedEquipment(equipment);
-      saveSelectedEquipmentPreference(equipment);
 
       // 重置方案状态
       setSelectedMethod(null);
@@ -277,44 +233,14 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
 
       return equipmentName;
     },
-    [activeMainTab, showComplete, resetBrewingState, customEquipments]
+    [
+      activeMainTab,
+      showComplete,
+      resetBrewingState,
+      customEquipments,
+      setSelectedEquipment,
+    ]
   );
-
-  // 订阅 Zustand store 的方案变化（支持实时同步自动刷新）
-  const methodsByEquipmentFromStore = useCustomMethodStore(
-    state => state.methodsByEquipment
-  );
-
-  // 当 Zustand store 变化时，同步到本地 state
-  useEffect(() => {
-    // 只有当 store 有数据且与本地不同时才更新
-    const storeHasData = Object.keys(methodsByEquipmentFromStore).length > 0;
-    if (storeHasData) {
-      setCustomMethods(methodsByEquipmentFromStore);
-    }
-  }, [methodsByEquipmentFromStore]);
-
-  // 初始加载自定义方案
-  useEffect(() => {
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const loadMethods = async () => {
-      try {
-        const methods = await loadCustomMethods();
-        setCustomMethods(methods);
-      } catch (error) {
-        console.error('加载方案失败:', error);
-        // 添加重试机制，确保方案加载成功
-        retryTimer = setTimeout(loadMethods, 1000);
-      }
-    };
-
-    loadMethods();
-
-    return () => {
-      if (retryTimer) clearTimeout(retryTimer);
-    };
-  }, []);
 
   // 简化的自定义方案保存
   const handleSaveCustomMethod = useCallback(
@@ -350,19 +276,12 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
           ? undefined
           : editingMethod;
 
-        await apiSaveCustomMethod(
-          cleanMethod,
+        const savedMethod = await apiSaveCustomMethod(
           selectedEquipment,
-          customMethods,
+          cleanMethod,
           editingMethodToPass
         );
-        const methods = await loadCustomMethods();
-        setCustomMethods(methods);
-
-        const savedMethod = methods[selectedEquipment]?.find(
-          m => m.name === cleanMethod.name
-        );
-        setSelectedMethod(savedMethod || cleanMethod);
+        setSelectedMethod(savedMethod);
 
         // 不再在这里自动关闭表单，让模态框通过历史栈管理自己控制
         // setShowCustomForm(false);
@@ -383,7 +302,7 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
         throw error;
       }
     },
-    [selectedEquipment, customMethods, editingMethod]
+    [selectedEquipment, editingMethod]
   );
 
   // 编辑自定义方案
@@ -398,8 +317,6 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
       try {
         const methodId = method.id || method.name;
         await apiDeleteCustomMethod(selectedEquipment!, methodId);
-        const methods = await loadCustomMethods();
-        setCustomMethods(methods);
 
         if (selectedMethod?.id === method.id) {
           setSelectedMethod(null);
@@ -499,6 +416,7 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
     showHistory,
     setShowHistory,
     methodType,
+    customMethodsOnly,
     setMethodType,
     showCustomForm,
     setShowCustomForm,
@@ -509,9 +427,7 @@ export function useBrewingState(initialBrewingStep?: BrewingStep) {
 
     // 数据
     customMethods,
-    setCustomMethods,
     customEquipments,
-    setCustomEquipments,
     prevMainTabRef,
     isPourVisualizerPreloaded,
 

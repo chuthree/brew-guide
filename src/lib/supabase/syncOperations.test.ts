@@ -74,6 +74,37 @@ function createPaginatedMockClient(
 }
 
 describe('upsertRecords', () => {
+  it.each(['custom_equipments', 'custom_methods'] as const)(
+    'never overwrites a newer %s row when a stale scan races a live upload',
+    async table => {
+      const latest = new Date(500).toISOString();
+      const previous = new Date(100).toISOString();
+      const maybeSingle = vi
+        .fn()
+        .mockResolvedValueOnce({ data: { updated_at: previous }, error: null })
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: { updated_at: latest }, error: null });
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        update: vi.fn().mockReturnThis(),
+        maybeSingle,
+        upsert: vi.fn(),
+      };
+      const result = await upsertRecords(
+        { from: () => query } as never,
+        table,
+        [{ id: 'equipment' }],
+        record => ({ ...record, updated_at: new Date(300).toISOString() })
+      );
+      expect(result.success).toBe(true);
+      expect(query.upsert).not.toHaveBeenCalled();
+      expect(query.update).toHaveBeenCalledOnce();
+      expect(query.eq).toHaveBeenCalledWith('updated_at', previous);
+      expect(maybeSingle).toHaveBeenCalledTimes(3);
+    }
+  );
+
   it('uploads records one by one and reports progress after each success', async () => {
     const upsert = vi.fn().mockResolvedValue({ error: null });
     const client = createMockClient({ upsert });
@@ -176,6 +207,7 @@ describe('upsertRecords', () => {
       record => ({
         id: record.id,
         data: { equipmentId: record.id, methods: [] },
+        updated_at: new Date(100).toISOString(),
       }),
       { onProgress }
     );

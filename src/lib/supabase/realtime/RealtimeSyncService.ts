@@ -90,7 +90,12 @@ import type {
   RealtimeSyncTable,
   PendingOperation,
 } from './types';
-import type { BrewingNote, Method } from '@/lib/core/config';
+import {
+  equipmentUpload,
+  methodsForSync,
+  methodsUpload,
+} from './catalogRecords';
+import type { BrewingNote } from '@/lib/core/config';
 import type { CoffeeBean } from '@/types/app';
 
 // ============================================================================
@@ -561,7 +566,11 @@ export class RealtimeSyncService {
           filter: `user_id=eq.${DEFAULT_USER_ID}`,
         },
         payload =>
-          this.handleRemoteChange(SYNC_TABLES.CUSTOM_EQUIPMENTS, payload, revision)
+          this.handleRemoteChange(
+            SYNC_TABLES.CUSTOM_EQUIPMENTS,
+            payload,
+            revision
+          )
       )
       .on(
         'postgres_changes',
@@ -1140,11 +1149,7 @@ export class RealtimeSyncService {
     if (table === SYNC_TABLES.CUSTOM_METHODS) {
       const current = await customMethodRepository.get(recordId);
       if (!current) return null;
-      return {
-        id: recordId,
-        equipmentId: recordId,
-        methods: current.methods,
-      };
+      return methodsForSync(current);
     }
     const record =
       table === SYNC_TABLES.COFFEE_BEANS
@@ -1187,16 +1192,11 @@ export class RealtimeSyncService {
     table: RealtimeSyncTable
   ): (record: { id: string }) => Record<string, unknown> {
     if (table === SYNC_TABLES.CUSTOM_METHODS) {
-      return record => ({
-        id: record.id,
-        data: {
-          equipmentId:
-            (record as { equipmentId?: string }).equipmentId || record.id,
-          methods: (record as { methods?: Method[] }).methods || [],
-        },
-        updated_at: new Date().toISOString(),
-      });
+      return record =>
+        methodsUpload(record as ReturnType<typeof methodsForSync>);
     }
+
+    if (table === SYNC_TABLES.CUSTOM_EQUIPMENTS) return equipmentUpload;
 
     return record => ({
       id: record.id,

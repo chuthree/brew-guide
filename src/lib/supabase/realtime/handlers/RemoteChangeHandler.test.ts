@@ -172,7 +172,9 @@ describe('RemoteChangeHandler custom method conflicts', () => {
 
   it('accepts a newer remote method upsert', async () => {
     const handler = new RemoteChangeHandler();
-    const remoteMethods = [{ id: 'method-1', timestamp: 3500, name: 'new' }];
+    const remoteMethods = [
+      { id: 'method-1', timestamp: 3500, name: 'new', params: { stages: [] } },
+    ];
 
     await expect(
       handler.handleChange(
@@ -194,11 +196,12 @@ describe('RemoteChangeHandler custom method conflicts', () => {
     expect(mocks.customMethodRepository.save).toHaveBeenCalledWith({
       equipmentId,
       methods: remoteMethods,
+      timestamp: 4000,
     });
     expect(mocks.notifyStoreUpsert).toHaveBeenCalledWith(
       SYNC_TABLES.CUSTOM_METHODS,
       equipmentId,
-      { equipmentId, methods: remoteMethods }
+      { equipmentId, methods: remoteMethods, timestamp: 4000 }
     );
   });
 

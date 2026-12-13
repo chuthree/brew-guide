@@ -1,3 +1,4 @@
+import type { CloudRecord } from './realtime/types';
 import { withDataMutation } from '@/lib/data/mutationCoordinator';
 /**
  * Supabase 同步操作模块
@@ -474,6 +475,8 @@ export async function fetchRemoteLatestTimestamp(
   }
 }
 
+export type RemoteRow<T> = Omit<CloudRecord<T>, 'user_id'>;
+
 /**
  * 获取云端所有记录（包括已删除的，用于冲突解决）
  * 支持指定列以优化性能
@@ -482,23 +485,9 @@ export async function fetchRemoteAllRecords<T>(
   client: SupabaseClient,
   table: SyncTableName,
   columns: string = 'id, data, updated_at, deleted_at'
-): Promise<
-  SyncOperationResult<
-    Array<{
-      id: string;
-      data: T;
-      updated_at: string;
-      deleted_at: string | null;
-    }>
-  >
-> {
+): Promise<SyncOperationResult<RemoteRow<T>[]>> {
   try {
-    const records: Array<{
-      id: string;
-      data: T;
-      updated_at: string;
-      deleted_at: string | null;
-    }> = [];
+    const records: RemoteRow<T>[] = [];
     let expectedTotal: number | null = null;
 
     while (true) {
@@ -529,13 +518,7 @@ export async function fetchRemoteAllRecords<T>(
         expectedTotal = count;
       }
 
-      const pageRecords = (data || []).map((row: any) => ({
-        id: row.id,
-        data: row.data, // 如果 columns 不包含 data，这里可能是 undefined
-        updated_at: row.updated_at,
-        deleted_at: row.deleted_at,
-      }));
-
+      const pageRecords = (data ?? []) as unknown as RemoteRow<T>[];
       records.push(...pageRecords);
 
       if (expectedTotal !== null) {
@@ -579,18 +562,18 @@ export async function fetchRemoteRecordsByIds<T>(
   table: SyncTableName,
   ids: string[],
   options: FetchRemoteRecordsByIdsOptions = {}
-): Promise<SyncOperationResult<Array<{ id: string; data: T }>>> {
+): Promise<SyncOperationResult<RemoteRow<T>[]>> {
   if (ids.length === 0) {
     return { success: true, data: [], affectedCount: 0 };
   }
 
   try {
-    const allRecords: Array<{ id: string; data: T }> = [];
+    const allRecords: RemoteRow<T>[] = [];
 
     for (const id of ids) {
       const { data, error } = await client
         .from(table)
-        .select('id, data')
+        .select('id, data, updated_at, deleted_at')
         .eq('user_id', DEFAULT_USER_ID)
         .eq('id', id)
         .maybeSingle();
@@ -611,7 +594,7 @@ export async function fetchRemoteRecordsByIds<T>(
       }
 
       if (data) {
-        allRecords.push(data as { id: string; data: T });
+        allRecords.push(data as RemoteRow<T>);
       }
       options.onProgress?.(allRecords.length, ids.length);
     }
@@ -688,7 +671,7 @@ async function upsertVersionedRecord(
   throw new Error('云端记录正在被其他设备修改，请重试同步');
 }
 
-/** Upload snapshots by unique key; inventory records also guard their version. */
+/** All realtime tables guard the version at the point of writing. */
 export async function upsertRecords<T extends { id: string }>(
   client: SupabaseClient,
   table: SyncTableName,
@@ -733,13 +716,7 @@ export async function upsertRecords<T extends { id: string }>(
       currentContext.payloadShape = describeSyncPayload(mappedRecord);
       currentContext.attempts = 1;
       const startedAt = Date.now();
-      let response =
-        table === SYNC_TABLES.COFFEE_BEANS ||
-        table === SYNC_TABLES.BREWING_NOTES
-          ? await upsertVersionedRecord(client, table, mappedRecord)
-          : await client
-              .from(table)
-              .upsert(mappedRecord, { onConflict: 'id,user_id' });
+      let response = await upsertVersionedRecord(client, table, mappedRecord);
 
       // Some existing clouds require a legacy equipment_id column. New tables do
       // not have it, so only send it after the server explicitly requests it.
@@ -767,9 +744,7 @@ export async function upsertRecords<T extends { id: string }>(
         mappedRecord = { ...mappedRecord, equipment_id: mappedRecord.id };
         currentContext.payloadShape = describeSyncPayload(mappedRecord);
         currentContext.attempts = 2;
-        response = await client
-          .from(table)
-          .upsert(mappedRecord, { onConflict: 'id,user_id' });
+        response = await upsertVersionedRecord(client, table, mappedRecord);
       }
 
       const { error } = response;

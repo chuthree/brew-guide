@@ -1,5 +1,12 @@
 import { withDataMutation } from '@/lib/data/mutationCoordinator';
 import type { FirstSyncCount } from '@/lib/stores/firstSupabaseSync';
+import {
+  equipmentUpload,
+  methodsForSync,
+  methodsUpload,
+  readEquipment,
+  readMethods,
+} from './catalogRecords';
 import { offlineQueue } from './offlineQueue';
 import { mergeBeanStock, reconcileAllStock } from './stock';
 /**
@@ -40,6 +47,7 @@ import {
   downloadSettingsData,
   formatSyncOperationDiagnostic,
   type SyncOperationResult,
+  type RemoteRow,
 } from '../syncOperations';
 import {
   batchResolveConflicts,
@@ -746,7 +754,8 @@ export class InitialSyncManager {
       }
 
       // 批量下载需要的数据
-      const downloadedDataMap = new Map<string, any>();
+      type Download = { id: string; timestamp?: number; updatedAt?: number };
+      const downloadedDataMap = new Map<string, RemoteRow<Download>>();
       if (idsToDownload.length > 0) {
         this.updateProgressTask(table, {
           status: 'downloading',
@@ -760,25 +769,30 @@ export class InitialSyncManager {
         );
         const fetchResult = await withIdleTimeout(
           refreshDownloadTimeout =>
-            fetchRemoteRecordsByIds(this.client, table, idsToDownload, {
-              onProgress: (downloadedCount, totalCount) => {
-                refreshDownloadTimeout();
-                this.updateProgressTask(table, {
-                  status: 'downloading',
-                  detail: `已下载 ${downloadedCount}/${totalCount} 条云端记录`,
-                  total: totalCount,
-                  completed: downloadedCount,
-                  downloaded: downloadedCount,
-                });
-              },
-            }),
+            fetchRemoteRecordsByIds<Download>(
+              this.client,
+              table,
+              idsToDownload,
+              {
+                onProgress: (downloadedCount, totalCount) => {
+                  refreshDownloadTimeout();
+                  this.updateProgressTask(table, {
+                    status: 'downloading',
+                    detail: `已下载 ${downloadedCount}/${totalCount} 条云端记录`,
+                    total: totalCount,
+                    completed: downloadedCount,
+                    downloaded: downloadedCount,
+                  });
+                },
+              }
+            ),
           DETAIL_DOWNLOAD_IDLE_TIMEOUT,
           `下载 ${table} 详情超时（${DETAIL_DOWNLOAD_IDLE_TIMEOUT / 1000} 秒内无进度）`
         );
 
         if (fetchResult.success && fetchResult.data) {
           fetchResult.data.forEach(item => {
-            downloadedDataMap.set(item.id, item.data);
+            downloadedDataMap.set(item.id, item);
           });
           this.updateProgressTask(table, {
             status: 'downloading',
@@ -820,8 +834,18 @@ export class InitialSyncManager {
 
       // 组装完整的 remoteRecords
       const remoteRecords = remoteMetaRecords.map(r => {
-        if (downloadedDataMap.has(r.id)) {
-          const data = downloadedDataMap.get(r.id);
+        const detail = downloadedDataMap.get(r.id);
+        if (detail) {
+          const data = detail.data;
+          if (table === SYNC_TABLES.CUSTOM_EQUIPMENTS) {
+            const { updated_at, deleted_at } = detail;
+            return {
+              ...r,
+              updated_at,
+              deleted_at,
+              data: deleted_at ? null : readEquipment(r.id, data, updated_at),
+            };
+          }
           // PATCH: 确保数据的修改时间不小于 updated_at
           // 这防止了因数据时间戳滞后于 updated_at 导致无限循环下载
           // 注意：对于 BrewingNote，应该更新 updatedAt 而不是 timestamp（创建时间）
@@ -882,16 +906,18 @@ export class InitialSyncManager {
           this.client,
           table,
           recordsForUpload,
-          record => ({
-            id: record.id,
-            data: record,
-            updated_at: new Date(
-              (record as { updatedAt?: number; timestamp?: number })
-                .updatedAt ||
-                (record as { timestamp?: number }).timestamp ||
-                Date.now()
-            ).toISOString(),
-          }),
+          table === SYNC_TABLES.CUSTOM_EQUIPMENTS
+            ? equipmentUpload
+            : record => ({
+                id: record.id,
+                data: record,
+                updated_at: new Date(
+                  (record as { updatedAt?: number; timestamp?: number })
+                    .updatedAt ||
+                    (record as { timestamp?: number }).timestamp ||
+                    Date.now()
+                ).toISOString(),
+              }),
           {
             onProgress: (uploadedCount, totalCount) => {
               this.updateProgressTask(table, {
@@ -1097,18 +1123,7 @@ export class InitialSyncManager {
       const pendingDeleteIds = await offlineQueue.getPendingDeleteIds(
         SYNC_TABLES.CUSTOM_METHODS
       );
-      const localWithId = localRecords.map(r => {
-        const maxTimestamp = Math.max(
-          0,
-          ...r.methods.map(m => m.timestamp || 0)
-        );
-        return {
-          id: r.equipmentId,
-          equipmentId: r.equipmentId,
-          methods: r.methods,
-          timestamp: maxTimestamp,
-        };
-      });
+      const localWithId = localRecords.map(methodsForSync);
 
       // 获取云端方案
       // 增加超时控制
@@ -1138,44 +1153,13 @@ export class InitialSyncManager {
         );
       }
 
-      const remoteRecords = (remoteResult.data || []).map(r => {
-        const methodsValue = (r.data as { methods?: unknown })?.methods;
-        if (methodsValue !== undefined && !Array.isArray(methodsValue)) {
-          throw createLocalDataError({
-            table: SYNC_TABLES.CUSTOM_METHODS,
-            operation: 'validate-remote-custom-methods',
-            record: {
-              id: r.id,
-              equipmentId: r.id,
-              methods: methodsValue,
-            },
-            reason: `云端 custom_methods 数据格式无效，data.methods 应为数组，实际为 ${describeValueShape(methodsValue)}`,
-          });
-        }
-
-        const methods = methodsValue || [];
-        const updatedAtTime = new Date(r.updated_at).getTime();
-
-        // PATCH: 确保 methods 中的每个 method 都有 timestamp，且不小于 updated_at
-        // 这防止了因 methods 时间戳滞后于 updated_at 导致计算出的 localTime 偏小，从而无限循环下载
-        const patchedMethods = methods.map(m => ({
-          ...m,
-          timestamp: Math.max(m.timestamp || 0, updatedAtTime),
-        }));
-
-        return {
-          id: r.id,
-          user_id: DEFAULT_USER_ID,
-          data: {
-            id: r.id,
-            equipmentId: r.id,
-            methods: patchedMethods,
-            timestamp: 0,
-          },
-          updated_at: r.updated_at,
-          deleted_at: r.deleted_at,
-        };
-      });
+      const remoteRecords = (remoteResult.data || []).map(row => ({
+        ...row,
+        user_id: DEFAULT_USER_ID,
+        data: row.deleted_at
+          ? { id: row.id, methods: [], timestamp: Date.parse(row.deleted_at) }
+          : methodsForSync(readMethods(row.id, row.data, row.updated_at)),
+      }));
 
       this.updateProgressTask(SYNC_TABLES.CUSTOM_METHODS, {
         status: 'fetching',
@@ -1194,27 +1178,6 @@ export class InitialSyncManager {
       const { toUpload, toDeleteLocal } = resolution;
       let { toDownload } = resolution;
 
-      if (toDownload.length > 0) {
-        console.log(
-          `[InitialSync] custom_methods 需下载 ${toDownload.length} 条记录`
-        );
-        toDownload.forEach(item => {
-          // 查找对应的远程记录以获取更多调试信息
-          const remote = remoteRecords.find(r => r.id === item.equipmentId);
-          const local = localWithId.find(l => l.id === item.equipmentId);
-
-          const remoteUpdatedAt = remote
-            ? new Date(remote.updated_at).getTime()
-            : 'N/A';
-          const localTimestamp = local ? local.timestamp : 'N/A';
-
-          console.log(
-            `[InitialSync] custom_methods 下载详情: ${item.equipmentId} | Remote UpdatedAt: ${remoteUpdatedAt} | Local MaxTimestamp: ${localTimestamp}`
-          );
-        });
-      }
-
-      // 执行上传
       if (toUpload.length > 0) {
         this.updateProgressTask(SYNC_TABLES.CUSTOM_METHODS, {
           status: 'uploading',
@@ -1228,11 +1191,7 @@ export class InitialSyncManager {
           this.client,
           SYNC_TABLES.CUSTOM_METHODS,
           toUpload,
-          r => ({
-            id: r.id,
-            data: { equipmentId: r.equipmentId, methods: r.methods },
-            updated_at: new Date().toISOString(),
-          }),
+          methodsUpload,
           {
             onProgress: (uploadedCount, totalCount) => {
               this.updateProgressTask(SYNC_TABLES.CUSTOM_METHODS, {
@@ -1275,7 +1234,7 @@ export class InitialSyncManager {
           localRecords.map(record => [record.equipmentId, record])
         );
         for (const id of new Set([
-          ...toDownload.map(record => record.equipmentId),
+          ...toDownload.map(record => record.id),
           ...toDeleteLocal,
         ])) {
           if (
@@ -1299,8 +1258,9 @@ export class InitialSyncManager {
           assertValidDownloadedRecords(SYNC_TABLES.CUSTOM_METHODS, toDownload);
 
           const recordsForStore = toDownload.map(item => ({
-            equipmentId: item.equipmentId,
+            equipmentId: item.id,
             methods: item.methods,
+            timestamp: item.timestamp,
           }));
           this.throwIfAborted();
           await customMethodRepository.upsertMany(recordsForStore);

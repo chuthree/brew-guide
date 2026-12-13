@@ -32,7 +32,7 @@ it.each(['updated', 'deleted'])(
     });
     await customMethodRepository.save({ equipmentId, methods: remote });
     await expect(
-      saveCustomMethod({ ...method, name: 'My draft' }, equipmentId, {}, method)
+      saveCustomMethod(equipmentId, { ...method, name: 'My draft' }, method)
     ).rejects.toThrow('记录已被其他操作更新');
     expect((await customMethodRepository.get(equipmentId))?.methods).toEqual(
       remote
@@ -54,12 +54,7 @@ it('saves an older recipe without an ID and preserves a newly synced sibling', a
     equipmentId,
     methods: [...stored!.methods, sibling],
   });
-  await saveCustomMethod(
-    { ...opened, name: 'My edit' },
-    equipmentId,
-    {},
-    opened
-  );
+  await saveCustomMethod(equipmentId, { ...opened, name: 'My edit' }, opened);
   expect((await customMethodRepository.get(equipmentId))?.methods).toEqual([
     expect.objectContaining({ id: opened.id, name: 'My edit' }),
     sibling,

@@ -35,6 +35,7 @@ import { useSettingsStore } from '@/lib/stores/settingsStore';
 import { useModalHistory, modalHistory } from '@/lib/hooks/useModalHistory';
 import { modalHistory as drawerModalHistory } from '@/lib/navigation/modalHistory';
 import hapticsUtils from '@/lib/ui/haptics';
+import type { EquipmentSave } from '@/lib/equipment/catalog';
 import { createEditableEquipmentFromPreset } from '@/lib/equipment/editableEquipment';
 import { deriveNavigationSettings } from '@/lib/navigation/navigationSettings';
 import {
@@ -56,7 +57,7 @@ interface EquipmentMethodSettingsProps {
   customEquipments: CustomEquipment[];
   onClose: () => void;
   onAddEquipment: () => void;
-  onSaveEquipment: (equipment: CustomEquipment) => void | Promise<void>;
+  onSaveEquipment: (command: EquipmentSave) => Promise<void>;
   onDeleteEquipment: (equipment: CustomEquipment) => void;
   onShareEquipment: (equipment: CustomEquipment) => void | Promise<void>;
 }
@@ -513,10 +514,13 @@ const EquipmentMethodSettings: React.FC<EquipmentMethodSettingsProps> = ({
     methodFormStep === 3;
   const activeCustomEquipment = React.useMemo<CustomEquipment | null>(() => {
     if (!activeEquipment) return null;
-    if (activeEquipment.isCustom) return activeEquipment;
+    if (activeEquipment.isCustom)
+      return (
+        customEquipments.find(item => item.id === activeEquipment.id) ?? null
+      );
 
     return createEditableEquipmentFromPreset(activeEquipment);
-  }, [activeEquipment]);
+  }, [activeEquipment, customEquipments]);
 
   const triggerHaptic = React.useCallback(() => {
     if (effectiveSettings.hapticFeedback) {
@@ -755,9 +759,8 @@ const EquipmentMethodSettings: React.FC<EquipmentMethodSettingsProps> = ({
       )._originalCommonMethod;
 
       await saveCustomMethod(
-        cleanMethod,
         activeEquipmentId,
-        methodsByEquipment,
+        cleanMethod,
         methodWithFlags._isFromCommonMethod ? undefined : editingMethod
       );
       showToast({
@@ -776,28 +779,22 @@ const EquipmentMethodSettings: React.FC<EquipmentMethodSettingsProps> = ({
       });
       drawerStack.back();
     },
-    [activeEquipmentId, drawerStack, editingMethod, methodsByEquipment]
+    [activeEquipmentId, drawerStack, editingMethod]
   );
 
   const handleImportMethod = React.useCallback(
     async (method: Method) => {
       if (!activeEquipmentId) return;
 
-      await saveCustomMethod(
-        method,
-        activeEquipmentId,
-        methodsByEquipment,
-        undefined
-      );
+      await saveCustomMethod(activeEquipmentId, method);
       showToast({ type: 'success', title: '方案已导入', duration: 1600 });
     },
-    [activeEquipmentId, methodsByEquipment]
+    [activeEquipmentId]
   );
 
   const handleSaveEquipment = React.useCallback(
-    async (equipment: CustomEquipment) => {
-      await onSaveEquipment(equipment);
-      setActiveEquipmentId(equipment.id);
+    async (command: EquipmentSave) => {
+      await onSaveEquipment(command);
       drawerStack.back();
       showToast({ type: 'success', title: '器具已保存', duration: 1600 });
     },
@@ -1266,11 +1263,11 @@ const EquipmentMethodSettings: React.FC<EquipmentMethodSettingsProps> = ({
         <CustomEquipmentForm
           ref={equipmentFormRef}
           key={`equipment-settings-form-${activeCustomEquipment.id}`}
-          initialEquipment={activeCustomEquipment}
+          editor={{ kind: 'edit', original: activeCustomEquipment }}
           activeDrawerPage={isEquipmentPickerPage ? 'equipment-picker' : 'form'}
           onOpenEquipmentPicker={() => drawerStack.push('equipment-picker')}
           onChromeChange={setDrawerChrome}
-          onSave={equipment => void handleSaveEquipment(equipment)}
+          onSave={handleSaveEquipment}
           onCancel={handleDrawerBack}
         />
       );

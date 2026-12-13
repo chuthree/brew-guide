@@ -177,6 +177,7 @@ export interface BackendDataMaintenance {
 }
 
 export interface CustomMethodRecord {
+  timestamp?: number;
   equipmentId: string;
   methods: Method[];
 }

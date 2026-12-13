@@ -131,9 +131,6 @@ interface TabContentProps {
     originalIndex: number;
   }[];
   customEquipments: CustomEquipment[];
-  setShowEquipmentForm: (show: boolean) => void;
-  setEditingEquipment: (equipment: CustomEquipment | undefined) => void;
-  handleDeleteEquipment: (equipment: CustomEquipment) => Promise<void>;
 }
 
 const TabContent: React.FC<TabContentProps> = ({
@@ -164,9 +161,6 @@ const TabContent: React.FC<TabContentProps> = ({
   resetBrewingState,
   expandedStages,
   customEquipments,
-  setShowEquipmentForm,
-  setEditingEquipment,
-  handleDeleteEquipment,
 }) => {
   // 笔记表单状态
   const [noteSaved, setNoteSaved] = useState(false);
@@ -379,37 +373,6 @@ const TabContent: React.FC<TabContentProps> = ({
     void triggerHapticFeedback();
   };
 
-  // 获取编辑器具方法 - 使用 useCallback 优化
-  const getEditEquipmentHandler = useCallback(
-    (step: Step) => {
-      if (!step.isCustom) return undefined;
-
-      return () => {
-        const equipment = customEquipments.find(e => e.name === step.title);
-        if (equipment) {
-          setEditingEquipment(equipment);
-          setShowEquipmentForm(true);
-        }
-      };
-    },
-    [customEquipments, setEditingEquipment, setShowEquipmentForm]
-  );
-
-  // 获取删除器具方法 - 使用 useCallback 优化
-  const getDeleteEquipmentHandler = useCallback(
-    (step: Step) => {
-      if (!step.isCustom) return undefined;
-
-      return () => {
-        const equipment = customEquipments.find(e => e.name === step.title);
-        if (equipment) {
-          handleDeleteEquipment(equipment);
-        }
-      };
-    },
-    [customEquipments, handleDeleteEquipment]
-  );
-
   // 通用方案折叠状态
   const [isCommonMethodsCollapsed, setIsCommonMethodsCollapsed] = useState(() =>
     getBooleanState(BREWING_UI_STATE_MODULE, 'commonMethodsCollapsed')
@@ -543,29 +506,6 @@ const TabContent: React.FC<TabContentProps> = ({
     [getSelectedCustomEquipment, copyText]
   );
 
-  const handleShareEquipment = useCallback(
-    async (equipment: CustomEquipment) => {
-      try {
-        const methods = customMethods[equipment.id || equipment.name] || [];
-        const { copyEquipmentToClipboard } =
-          await import('@/lib/stores/customMethodStore');
-        await copyEquipmentToClipboard(equipment, methods);
-        showToast({
-          type: 'success',
-          title: '器具配置已导出',
-          duration: 2000,
-        });
-      } catch (_error) {
-        showToast({
-          type: 'error',
-          title: '导出失败，请重试',
-          duration: 2000,
-        });
-      }
-    },
-    [customMethods]
-  );
-
   // 获取分享方案的处理函数 - 使用 useCallback 优化
   const getShareMethodHandler = useCallback(
     (step: Step) => {
@@ -604,21 +544,6 @@ const TabContent: React.FC<TabContentProps> = ({
       customMethods,
       handleShareMethod,
     ]
-  );
-
-  // 获取分享器具的处理函数 - 使用 useCallback 优化
-  const getShareEquipmentHandler = useCallback(
-    (step: Step) => {
-      if (!step.isCustom) return undefined;
-
-      return () => {
-        const equipment = customEquipments.find(e => e.name === step.title);
-        if (equipment) {
-          handleShareEquipment(equipment);
-        }
-      };
-    },
-    [customEquipments, handleShareEquipment]
   );
 
   // 供“咖啡豆”Tab 的虚拟列表绑定外层滚动容器
@@ -891,8 +816,6 @@ const TabContent: React.FC<TabContentProps> = ({
                 } else if (!step.isCustom && selectedEquipment) {
                   editHandler = () => editCommonMethod(step, selectedEquipment);
                 }
-              } else if (step.isCustom) {
-                editHandler = getEditEquipmentHandler(step);
               }
 
               // 计算删除/隐藏方案的处理函数
@@ -932,15 +855,10 @@ const TabContent: React.FC<TabContentProps> = ({
                     }
                   }
                 }
-              } else if (step.isCustom) {
-                deleteHandler = getDeleteEquipmentHandler(step);
               }
 
               // 计算分享处理函数
-              const shareHandler =
-                activeTab === '方案'
-                  ? getShareMethodHandler(step)
-                  : getShareEquipmentHandler(step);
+              const shareHandler = getShareMethodHandler(step);
 
               return (
                 <React.Fragment

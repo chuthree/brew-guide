@@ -4,7 +4,7 @@ import type {
 } from '@/lib/data/contracts';
 import { decodeCustomMethods, encodeCustomMethods } from '../codecs';
 import type { CustomMethodsRow } from '../schemaV1';
-import type { SqliteDriver, SqliteExecutor } from '../driver';
+import type { SqliteExecutor } from '../driver';
 import { countTable, placeholders, queryOptionalRow } from './sqlHelpers';
 
 async function listCustomMethods(
@@ -82,7 +82,7 @@ async function clearCustomMethods(executor: SqliteExecutor): Promise<void> {
 }
 
 export function createSqliteCustomMethodRepository(
-  driver: SqliteDriver
+  driver: SqliteExecutor
 ): CustomMethodRepository {
   return {
     list: () => listCustomMethods(driver),

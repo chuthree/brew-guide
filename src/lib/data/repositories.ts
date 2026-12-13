@@ -19,6 +19,9 @@ import type {
 
 /** Backend-neutral singleton set consumed by stores and business code. */
 export interface DataRepositories {
+  catalogPersistence: ReturnType<
+    typeof import('./catalogPersistence').createCatalogPersistence
+  >;
   dataImportPersistence: import('./importData').DataImportPersistence;
   roastingPersistence: {
     save(
@@ -105,6 +108,7 @@ export const appSettingsRepository = createRepositoryProxy(
 export const dataImportPersistence = createRepositoryProxy(
   'dataImportPersistence'
 );
+export const catalogPersistence = createRepositoryProxy('catalogPersistence');
 export const roastingPersistence = createRepositoryProxy('roastingPersistence');
 export const grinderRepository = createRepositoryProxy('grinderRepository');
 export const customEquipmentRepository = createRepositoryProxy(

@@ -1,6 +1,11 @@
 'use client';
 
 import React from 'react';
+import type {
+  EquipmentDraft,
+  EquipmentEditor,
+  EquipmentSave,
+} from '@/lib/equipment/catalog';
 import type { ReactNode } from 'react';
 import type { CoffeeBean } from '@/types/app';
 import type { BrewingNote, CustomEquipment, Method } from '@/lib/core/config';
@@ -183,29 +188,17 @@ export interface AppModalsProps {
   ) => void;
 
   // 器具相关
-  showEquipmentForm: boolean;
-  setShowEquipmentForm: (show: boolean) => void;
-  editingEquipment: CustomEquipment | undefined;
-  setEditingEquipment: (equipment: CustomEquipment | undefined) => void;
-  pendingImportEquipment: {
-    equipment: CustomEquipment;
-    methods?: Method[];
-  } | null;
-  setPendingImportEquipment: (
-    data: { equipment: CustomEquipment; methods?: Method[] } | null
-  ) => void;
+  equipmentEditor: EquipmentEditor | null;
+  onCloseEquipmentEditor: () => void;
   showEquipmentManagement: boolean;
   setShowEquipmentManagement: (show: boolean) => void;
-  handleSaveEquipment: (
-    equipment: CustomEquipment,
-    methods?: Method[]
-  ) => Promise<void>;
+  handleSaveEquipment: (command: EquipmentSave) => Promise<void>;
   handleDeleteEquipment: (equipment: CustomEquipment) => Promise<void>;
   handleAddEquipment: () => void;
   handleEditEquipment: (equipment: CustomEquipment) => void;
   handleShareEquipment: (equipment: CustomEquipment) => Promise<void>;
   handleImportEquipmentToForm: (
-    equipment: CustomEquipment,
+    equipment: EquipmentDraft,
     methods?: Method[]
   ) => void;
 
@@ -352,12 +345,8 @@ const AppModals: React.FC<AppModalsProps> = ({
   setNoteDetailData,
 
   // 器具相关
-  showEquipmentForm,
-  setShowEquipmentForm,
-  editingEquipment,
-  setEditingEquipment,
-  pendingImportEquipment,
-  setPendingImportEquipment,
+  equipmentEditor,
+  onCloseEquipmentEditor,
   showEquipmentManagement,
   setShowEquipmentManagement,
   handleSaveEquipment,
@@ -1069,17 +1058,10 @@ const AppModals: React.FC<AppModalsProps> = ({
 
       {/* 器具相关模态框 */}
       <CustomEquipmentFormModal
-        showForm={showEquipmentForm}
-        onClose={() => {
-          setShowEquipmentForm(false);
-          setEditingEquipment(undefined);
-          setPendingImportEquipment(null);
-        }}
+        editor={equipmentEditor}
+        onClose={onCloseEquipmentEditor}
         onSave={handleSaveEquipment}
-        editingEquipment={editingEquipment}
         onImport={handleOpenEquipmentImport}
-        pendingImportData={pendingImportEquipment}
-        onClearPendingImport={() => setPendingImportEquipment(null)}
       />
 
       <EquipmentImportFilePicker

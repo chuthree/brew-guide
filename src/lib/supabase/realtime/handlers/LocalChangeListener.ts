@@ -98,12 +98,17 @@ export class LocalChangeListener {
       }
 
       const normalizedAction = action === 'add' ? 'create' : action;
-      onSync(SYNC_TABLES.CUSTOM_EQUIPMENTS, normalizedAction, id, equipment);
+      onSync(
+        SYNC_TABLES.CUSTOM_EQUIPMENTS,
+        normalizedAction,
+        id,
+        equipment,
+        e.detail.queued
+      );
     };
 
     // 方案变更
     // custom_methods 表结构特殊：{ equipmentId, methods[] }
-    // 只有当 methods 数组为空且 action 为 delete 时，才是真正删除
     const handleMethodChange = (e: CustomEvent) => {
       const { action, equipmentId, methods, source } = e.detail;
       if (source === 'remote') return;
@@ -114,13 +119,13 @@ export class LocalChangeListener {
 
       const methodsArray = (methods || []) as Method[];
       const data = { equipmentId, methods: methodsArray };
-      const isRealDelete = action === 'delete' && methodsArray.length === 0;
 
       onSync(
         SYNC_TABLES.CUSTOM_METHODS,
-        isRealDelete ? 'delete' : 'update',
+        action === 'delete' ? 'delete' : 'update',
         equipmentId,
-        data
+        data,
+        e.detail.queued
       );
     };
 

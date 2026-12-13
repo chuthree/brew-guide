@@ -8,10 +8,6 @@
  * - 远程变更必须通过 Store 通知 UI，而不是直接触发事件
  */
 
-import {
-  customEquipmentRepository,
-  customMethodRepository,
-} from '@/lib/data/repositories';
 import { SYNC_TABLES } from '../../syncOperations';
 import type { RealtimeSyncTable } from '../types';
 import type { CoffeeBean } from '@/types/app';
@@ -179,21 +175,12 @@ export async function refreshAllStores(): Promise<void> {
       (async () => {
         const { useCustomEquipmentStore } =
           await import('@/lib/stores/customEquipmentStore');
-        const equipments = await customEquipmentRepository.list();
-        useCustomEquipmentStore.setState({ equipments });
+        await useCustomEquipmentStore.getState().refreshEquipments();
       })(),
       (async () => {
         const { useCustomMethodStore } =
           await import('@/lib/stores/customMethodStore');
-        const methodsData = await customMethodRepository.list();
-        const methodsByEquipment: Record<string, Method[]> = {};
-        for (const item of methodsData) {
-          methodsByEquipment[item.equipmentId] = item.methods;
-        }
-        useCustomMethodStore.setState({
-          methodsByEquipment,
-          initialized: true,
-        });
+        await useCustomMethodStore.getState().refreshMethods();
       })(),
     ]);
   } catch (error) {

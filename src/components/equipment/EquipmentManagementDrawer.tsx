@@ -115,7 +115,7 @@ const EquipmentRow: React.FC<EquipmentRowProps> = ({
           aria-label={`拖动调整 ${equipmentDisplayName} 排序`}
           title="拖动排序"
           onPointerDown={handleDragHandlePointerDown}
-          className="mr-3 cursor-grab touch-none rounded-md p-1 pl-0 select-none transition-colors duration-150 active:cursor-grabbing"
+          className="mr-3 cursor-grab touch-none rounded-md p-1 pl-0 transition-colors duration-150 select-none active:cursor-grabbing"
         >
           <motion.span
             className="flex"
@@ -378,8 +378,9 @@ const EquipmentManagementDrawer: React.FC<EquipmentManagementDrawerProps> = ({
     if (action === 'edit' || action === 'share') {
       const editableEquipment =
         !equipment.isSystem && equipment.isCustom
-          ? (equipment as CustomEquipment)
+          ? customEquipments.find(item => item.id === equipment.id)
           : createEditableEquipmentFromPreset(equipment);
+      if (!editableEquipment) return;
 
       if (action === 'edit') {
         onEditEquipment(editableEquipment);

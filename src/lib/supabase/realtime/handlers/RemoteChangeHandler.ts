@@ -29,7 +29,10 @@ import { notifyStoreDelete, notifyStoreUpsert } from './StoreNotifier';
 import { offlineQueue } from '../offlineQueue';
 import { mergeBeanStock } from '../stock';
 import type { RealtimeSyncTable, CloudRecord } from '../types';
-import type { BrewingNote, CustomEquipment, Method } from '@/lib/core/config';
+import type { BrewingNote } from '@/lib/core/config';
+import type { CustomMethodRecord } from '@/lib/data/contracts';
+import { methodVersion } from '@/lib/equipment/catalog';
+import { readEquipment, readMethods } from '../catalogRecords';
 import type { CoffeeBean } from '@/types/app';
 
 async function publishNoteStock(beans: CoffeeBean[]) {
@@ -48,17 +51,10 @@ function getLocalConflictRecord(
   if (!localRecord) return undefined;
 
   if (table === SYNC_TABLES.CUSTOM_METHODS) {
-    const methods = (localRecord as { methods?: Method[] }).methods;
-    const timestamp = Math.max(
-      0,
-      ...(Array.isArray(methods)
-        ? methods.map(method =>
-            Number.isFinite(method?.timestamp) ? method.timestamp! : 0
-          )
-        : [])
-    );
-
-    return { id: recordId, timestamp };
+    return {
+      id: recordId,
+      timestamp: methodVersion(localRecord as CustomMethodRecord),
+    };
   }
 
   return localRecord as { id: string; timestamp?: number };
@@ -98,6 +94,10 @@ export class RemoteChangeHandler {
         if (!isCurrent()) return false;
         if (await offlineQueue.hasPendingDelete(table, recordId)) return false;
         if (isDelete) {
+          const isCatalog =
+            table === SYNC_TABLES.CUSTOM_EQUIPMENTS ||
+            table === SYNC_TABLES.CUSTOM_METHODS;
+          if (isCatalog && !newRecord?.deleted_at) return false;
           await this.handleDelete(table, recordId, newRecord, isCurrent);
         } else {
           await this.handleUpsert(table, recordId, newRecord, isCurrent);
@@ -135,8 +135,13 @@ export class RemoteChangeHandler {
     }
 
     // 比较时间戳决定是否接受删除
-    const remoteTime = remoteRecord?.updated_at
-      ? new Date(remoteRecord.updated_at as string).getTime()
+    const deletionVersion =
+      table === SYNC_TABLES.CUSTOM_EQUIPMENTS ||
+      table === SYNC_TABLES.CUSTOM_METHODS
+        ? remoteRecord?.deleted_at
+        : remoteRecord?.updated_at;
+    const remoteTime = deletionVersion
+      ? Date.parse(String(deletionVersion))
       : Date.now();
     const localTime = extractTimestamp(
       getLocalConflictRecord(table, recordId, localRecord)!
@@ -144,7 +149,7 @@ export class RemoteChangeHandler {
 
     if (isCurrent() && remoteTime >= localTime) {
       if (table === SYNC_TABLES.CUSTOM_EQUIPMENTS) {
-        await this.deleteAssociatedMethods(recordId);
+        await this.deleteAssociatedMethods(recordId, remoteTime);
         await customEquipmentRepository.delete(recordId);
       } else if (table === SYNC_TABLES.CUSTOM_METHODS) {
         await customMethodRepository.delete(recordId);
@@ -163,7 +168,12 @@ export class RemoteChangeHandler {
   }
 
   /** 删除自定义器具后，清除其方案集合及对应的 Store 状态。 */
-  private async deleteAssociatedMethods(equipmentId: string): Promise<void> {
+  private async deleteAssociatedMethods(
+    equipmentId: string,
+    deletedAt: number
+  ): Promise<void> {
+    const current = await customMethodRepository.get(equipmentId);
+    if (!current || methodVersion(current) > deletedAt) return;
     await customMethodRepository.delete(equipmentId);
     await notifyStoreDelete(SYNC_TABLES.CUSTOM_METHODS, equipmentId);
   }
@@ -209,13 +219,22 @@ export class RemoteChangeHandler {
         cloudRecord as CloudRecord<{ id: string; timestamp?: number }>
       )
     ) {
-      // custom_methods 需要特殊处理
       if (table === SYNC_TABLES.CUSTOM_METHODS) {
-        await this.handleMethodsUpsert(recordId, remoteData);
+        const methods = readMethods(
+          recordId,
+          remoteData,
+          cloudRecord.updated_at
+        );
+        await customMethodRepository.save(methods);
+        await notifyStoreUpsert(table, recordId, methods);
       } else if (table === SYNC_TABLES.CUSTOM_EQUIPMENTS) {
-        const equipment = remoteData as unknown as CustomEquipment;
+        const equipment = readEquipment(
+          recordId,
+          remoteData,
+          cloudRecord.updated_at
+        );
         await customEquipmentRepository.save(equipment);
-        await notifyStoreUpsert(table, recordId, remoteData);
+        await notifyStoreUpsert(table, recordId, { ...equipment });
       } else if (table === SYNC_TABLES.COFFEE_BEANS) {
         const beanForStore = await coffeeBeanPersistence.saveWithImages(
           await mergeBeanStock(
@@ -241,24 +260,6 @@ export class RemoteChangeHandler {
       }
     }
     // 如果本地数据更新，则忽略远程变更
-  }
-
-  /**
-   * 处理远程方案更新（custom_methods 表结构特殊）
-   */
-  private async handleMethodsUpsert(
-    equipmentId: string,
-    remoteData: Record<string, unknown>
-  ): Promise<void> {
-    const remoteMethods = (remoteData.methods || []) as Method[];
-    await customMethodRepository.save({
-      equipmentId,
-      methods: remoteMethods,
-    });
-    await notifyStoreUpsert(SYNC_TABLES.CUSTOM_METHODS, equipmentId, {
-      equipmentId,
-      methods: remoteMethods,
-    });
   }
 }
 

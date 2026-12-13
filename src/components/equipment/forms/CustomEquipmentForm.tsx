@@ -8,8 +8,13 @@ import React, {
   forwardRef,
 } from 'react';
 import { CustomEquipment, equipmentList } from '@/lib/core/config';
-import { customMethodRepository } from '@/lib/data/repositories';
-import { isPourTypeAvailable } from '@/lib/utils/equipmentUtils';
+import {
+  equipmentDraft,
+  type EquipmentDraft,
+  type EquipmentSave,
+  type EquipmentEditor,
+} from '@/lib/equipment/catalog';
+import { RecordConflictError } from '@/lib/data/recordConflict';
 import { isEquipmentNameAvailable } from '@/lib/stores/customEquipmentStore';
 import { getSettingsStore } from '@/lib/stores/settingsStore';
 import DrawingCanvas, { DrawingCanvasRef } from '../../common/ui/DrawingCanvas';
@@ -78,9 +83,9 @@ const useWindowSize = () => {
 };
 
 interface CustomEquipmentFormProps {
-  onSave: (equipment: CustomEquipment) => void;
+  onSave: (command: EquipmentSave) => Promise<void>;
+  editor: EquipmentEditor;
   onCancel: () => void;
-  initialEquipment?: CustomEquipment;
   activeDrawerPage?: 'form' | 'equipment-picker';
   onOpenEquipmentPicker?: () => void;
   onChromeChange?: (chrome: EquipmentFormDrawerChrome) => void;
@@ -209,7 +214,7 @@ const CustomEquipmentForm = forwardRef<
     {
       onSave,
       onCancel,
-      initialEquipment,
+      editor,
       activeDrawerPage = 'form',
       onOpenEquipmentPicker,
       onChromeChange,
@@ -225,50 +230,35 @@ const CustomEquipmentForm = forwardRef<
     const animationEditorRef = useRef<AnimationEditorRef>(null);
     const [isPlaying, setIsPlaying] = useState(false);
 
-    // 器具类型状态 - 根据初始值设置
-    const [selectedPreset, setSelectedPreset] = useState<EquipmentPresetValue>(
-      () => getPresetValueFromAnimationType(initialEquipment?.animationType)
+    // Capture the version the user actually opened, even if a realtime event changes props.
+    const [opened] = useState(editor);
+    const initialEquipment =
+      opened.kind === 'edit' ? opened.original : undefined;
+    const [equipment, setEquipment] = useState<EquipmentDraft>(() =>
+      equipmentDraft(
+        opened.kind === 'edit'
+          ? opened.original
+          : opened.kind === 'import'
+            ? opened.draft
+            : {
+                name: '',
+                animationType: 'v60',
+                hasValve: false,
+              }
+      )
     );
-
-    const [cupShapeType, setCupShapeType] = useState<CupShapeType>(() =>
-      initialEquipment?.animationType === 'custom' ? 'custom' : 'default'
+    const selectedPreset = getPresetValueFromAnimationType(
+      equipment.animationType
     );
-
-    // 添加阀门样式选择状态（默认/自定义）
-    const [_valveShapeType, setValveShapeType] = useState<string>('default');
-    const [_valvePreviewState, setValvePreviewState] = useState<
-      'open' | 'closed'
-    >('closed');
-
-    const [equipment, setEquipment] = useState<Partial<CustomEquipment>>({
-      name: '',
-      animationType: 'v60',
-      hasValve: false,
-      customShapeSvg: '',
-      customValveSvg: '',
-      customValveOpenSvg: '',
-      ...initialEquipment,
-    });
-
-    // 更新表单字段值的处理函数
-    const handleChange = <K extends keyof CustomEquipment>(
-      key: K,
-      value: CustomEquipment[K]
-    ) => {
-      setEquipment(prev => ({ ...prev, [key]: value }));
-    };
+    const cupShapeType = selectedPreset === 'custom' ? 'custom' : 'default';
 
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [showDrawingCanvas, setShowDrawingCanvas] = useState(false);
-    const [_hasDrawn, setHasDrawn] = useState(!!equipment.customShapeSvg);
     const [showReference, setShowReference] = useState(true);
 
     // 添加阀门绘制状态
     const [showValveDrawingCanvas, setShowValveDrawingCanvas] = useState(false);
-    const [_hasValveDrawn, setHasValveDrawn] = useState(
-      !!equipment.customValveSvg
-    );
     const [valveEditMode, setValveEditMode] = useState<'closed' | 'open'>(
       'closed'
     );
@@ -277,53 +267,18 @@ const CustomEquipmentForm = forwardRef<
       open?: string;
     }>({});
 
-    // 添加对设备数据的引用，用于确保最新数据在各个视图间同步
-    const equipmentRef = useRef<Partial<CustomEquipment>>(equipment);
-
-    // 当equipment状态更新时，同步更新引用
-    useEffect(() => {
-      equipmentRef.current = equipment;
-    }, [equipment]);
-
     // 添加当前预览帧状态
     const [previewFrameIndexes, setPreviewFrameIndexes] = useState<
       Record<string, number>
     >({});
 
-    // 预设动画由类型提供；表单只维护真正可编辑的自定义动画。
-    const [customPourAnimations, setCustomPourAnimations] = useState<
-      CustomPourAnimation[]
-    >(() =>
-      (initialEquipment?.customPourAnimations || [])
-        .filter(animation => !animation.isSystemDefault)
-        .map(animation => ({
-          ...animation,
-          previewFrames: animation.frames?.length || animation.previewFrames,
-        }))
+    const customPourAnimations = useMemo(
+      () =>
+        (equipment.customPourAnimations ?? []).filter(
+          animation => !animation.isSystemDefault
+        ),
+      [equipment.customPourAnimations]
     );
-
-    // 添加一个ref用于跟踪最新的customPourAnimations
-    const customPourAnimationsRef =
-      useRef<CustomPourAnimation[]>(customPourAnimations);
-
-    // 更新ref中的值
-    useEffect(() => {
-      customPourAnimationsRef.current = customPourAnimations;
-
-      // 检查并初始化新的自定义动画的预览帧索引
-      setPreviewFrameIndexes(prev => {
-        const newIndexes = { ...prev };
-
-        customPourAnimations.forEach(anim => {
-          // 如果动画还没有预览帧索引，初始化为1
-          if (!newIndexes[anim.id]) {
-            newIndexes[anim.id] = 1;
-          }
-        });
-
-        return newIndexes;
-      });
-    }, [customPourAnimations]);
 
     // 设置循环定时器
     useEffect(() => {
@@ -332,8 +287,7 @@ const CustomEquipmentForm = forwardRef<
         setPreviewFrameIndexes(prev => {
           const newIndexes = { ...prev };
 
-          // 使用ref中的最新值
-          customPourAnimationsRef.current.forEach(anim => {
+          customPourAnimations.forEach(anim => {
             const currentIndex = prev[anim.id] || 1;
 
             // 获取最大帧数
@@ -361,9 +315,6 @@ const CustomEquipmentForm = forwardRef<
 
           return newIndexes;
         });
-
-        // 切换阀门预览状态
-        setValvePreviewState(prev => (prev === 'closed' ? 'open' : 'closed'));
       }, 800); // 每800ms更新一次
 
       return () => clearInterval(previewTimer);
@@ -415,13 +366,10 @@ const CustomEquipmentForm = forwardRef<
     const handlePresetSelect = (value: EquipmentPresetValue) => {
       const preset = getEquipmentPreset(value);
 
-      setSelectedPreset(value);
       setEquipment(prev => ({
         ...prev,
         animationType: preset.animationType,
-        ...(preset.hasValve === undefined ? {} : { hasValve: preset.hasValve }),
       }));
-      setCupShapeType(preset.animationType === 'custom' ? 'custom' : 'default');
       setErrors({});
     };
 
@@ -454,113 +402,63 @@ const CustomEquipmentForm = forwardRef<
       }
     };
 
-    // 验证表单
-    const validateForm = async () => {
-      const newErrors: Record<string, string> = {};
-
-      if (!equipment.name?.trim()) {
-        newErrors.name = '请输入器具名称';
-      } else if (
-        !isPresetEquipmentNameAvailable(equipment.name, initialEquipment?.id) ||
-        !(await isEquipmentNameAvailable(equipment.name, initialEquipment?.id))
-      ) {
-        newErrors.name = '器具名称已存在';
-      }
-
-      if (initialEquipment?.id) {
-        const draft = {
-          ...equipment,
-          customPourAnimations:
-            selectedPreset === 'custom' ? customPourAnimations : undefined,
-        } as CustomEquipment;
-        const savedMethods = await customMethodRepository.get(
-          initialEquipment.id
-        );
-        const incompatibleMethod = savedMethods?.methods.find(method =>
-          method.params.stages.some(
-            stage => !isPourTypeAvailable(draft, stage.pourType)
-          )
-        );
-        if (incompatibleMethod) {
-          newErrors.equipmentType = `方案「${incompatibleMethod.name}」使用了当前器具不支持的注水方式。请先调整方案，再切换器具类型或删除注水方式。`;
-        }
-      }
-
-      setErrors(newErrors);
-      return Object.keys(newErrors).length === 0;
-    };
-
     const submitForm = async () => {
+      if (isSubmitting) return;
+      const name = equipment.name.trim();
+      if (!name) return setErrors({ name: '请输入器具名称' });
+      if (
+        !isPresetEquipmentNameAvailable(name, initialEquipment?.id) ||
+        !isEquipmentNameAvailable(name, initialEquipment?.id)
+      ) {
+        return setErrors({ name: '器具名称已存在' });
+      }
+      const draft = { ...equipment, name };
+      const preset = getEquipmentPreset(selectedPreset);
+      if (
+        preset.hasValve !== undefined &&
+        draft.animationType !== initialEquipment?.animationType
+      ) {
+        draft.hasValve = preset.hasValve;
+      }
+      // A rename must never clear assets just because their controls are hidden.
+      if (
+        draft.animationType !== 'custom' &&
+        initialEquipment?.animationType !== draft.animationType &&
+        (draft.customShapeSvg ||
+          draft.customValveSvg ||
+          draft.customValveOpenSvg ||
+          draft.customPourAnimations?.length)
+      ) {
+        if (
+          !window.confirm(
+            '切换为预设类型将删除自定义杯型、阀门和注水动画。确定继续吗？'
+          )
+        )
+          return;
+        draft.customShapeSvg = undefined;
+        draft.customValveSvg = undefined;
+        draft.customValveOpenSvg = undefined;
+        draft.customPourAnimations = undefined;
+      }
+      setErrors({});
       setIsSubmitting(true);
-
       try {
-        if (await validateForm()) {
-          const processedAnimations = customPourAnimations.filter(
-            animation => !animation.isSystemDefault
-          );
-
-          const equipmentToSave = {
-            ...(equipment as CustomEquipment),
-            isCustom: true as const,
-            customPourAnimations: shouldShowPourAnimationControls
-              ? processedAnimations
-              : undefined,
-            // 只有自定义器具保留杯型/阀门绘制数据，预设器具始终使用固定外观。
-            customShapeSvg:
-              shouldShowCustomShapeControls && cupShapeType === 'custom'
-                ? equipment.customShapeSvg
-                : '',
-            customValveSvg:
-              shouldShowCustomShapeControls && cupShapeType === 'custom'
-                ? equipment.customValveSvg
-                : '',
-            customValveOpenSvg:
-              shouldShowCustomShapeControls && cupShapeType === 'custom'
-                ? equipment.customValveOpenSvg
-                : '',
-          };
-
-          // 检查杯型SVG数据是否存在
-          if (
-            equipmentToSave.customShapeSvg &&
-            process.env.NODE_ENV === 'development'
-          ) {
-            console.warn('保存自定义杯型SVG数据');
-          }
-
-          // 检查自定义阀门SVG数据是否存在
-          if (
-            equipmentToSave.customValveSvg &&
-            process.env.NODE_ENV === 'development'
-          ) {
-            console.warn('保存自定义阀门SVG数据');
-          }
-
-          // 检查自定义阀门开启状态SVG数据是否存在
-          if (
-            equipmentToSave.customValveOpenSvg &&
-            process.env.NODE_ENV === 'development'
-          ) {
-            console.warn('保存自定义阀门开启状态SVG数据');
-          }
-
-          // 检查最终传递的自定义注水动画数据
-          if (
-            equipmentToSave.customPourAnimations &&
-            process.env.NODE_ENV === 'development'
-          ) {
-            console.warn(
-              `保存${equipmentToSave.customPourAnimations.length}个自定义注水动画`
-            );
-          }
-
-          onSave(equipmentToSave);
-        }
+        await onSave(
+          initialEquipment
+            ? { kind: 'edit', original: initialEquipment, draft }
+            : {
+                kind: 'create',
+                draft,
+                methods: opened.kind === 'import' ? opened.methods : undefined,
+              }
+        );
       } catch (error) {
-        // Log error in development only
-        if (process.env.NODE_ENV === 'development') {
-          console.error('保存设备时发生错误:', error);
-        }
+        setErrors({
+          equipmentType:
+            error instanceof RecordConflictError
+              ? error.message
+              : '保存器具失败，请重试。',
+        });
       } finally {
         setIsSubmitting(false);
       }
@@ -580,14 +478,6 @@ const CustomEquipmentForm = forwardRef<
           ...prev,
           customShapeSvg: svg,
         }));
-        setCupShapeType('custom');
-        setHasDrawn(true);
-
-        // 确保在绘制完成后立即更新引用值，避免状态延迟同步问题
-        equipmentRef.current = {
-          ...equipmentRef.current,
-          customShapeSvg: svg,
-        };
       } else {
         // Log warning in development only
         if (process.env.NODE_ENV === 'development') {
@@ -621,9 +511,6 @@ const CustomEquipmentForm = forwardRef<
 
           return updatedEquipment;
         });
-
-        setHasValveDrawn(true);
-        setValveShapeType('custom');
       } else {
         // Log warning in development only
         if (process.env.NODE_ENV === 'development') {
@@ -694,10 +581,6 @@ const CustomEquipmentForm = forwardRef<
       }));
     };
 
-    const handleCupShapeChange = (nextCupShapeType: CupShapeType) => {
-      setCupShapeType(nextCupShapeType);
-    };
-
     const handleCustomCupShapePreviewClick = () => {
       handleShowDrawingCanvas();
     };
@@ -716,16 +599,6 @@ const CustomEquipmentForm = forwardRef<
     };
 
     const handleEditPourAnimation = (animation: CustomPourAnimation) => {
-      // 记录当前杯型状态，有助于调试
-
-      // 确保引用数据是最新的
-      if (equipment.customShapeSvg) {
-        equipmentRef.current = {
-          ...equipmentRef.current,
-          customShapeSvg: equipment.customShapeSvg,
-        };
-      }
-
       setCurrentEditingAnimation({ ...animation });
       setShowPourAnimationCanvas(true);
     };
@@ -733,7 +606,12 @@ const CustomEquipmentForm = forwardRef<
     // 修改handleDeletePourAnimation函数
     const handleDeletePourAnimation = (id: string) => {
       hapticsUtils.medium();
-      setCustomPourAnimations(prev => prev.filter(a => a.id !== id));
+      setEquipment(prev => ({
+        ...prev,
+        customPourAnimations: prev.customPourAnimations?.filter(
+          a => a.id !== id
+        ),
+      }));
     };
 
     // 获取注水动画参考图像
@@ -801,15 +679,14 @@ const CustomEquipmentForm = forwardRef<
             };
 
             // 更新或添加注水动画
-            setCustomPourAnimations(prev => {
-              const index = prev.findIndex(a => a.id === updatedAnimation.id);
-              if (index >= 0) {
-                const newAnimations = [...prev];
-                newAnimations[index] = updatedAnimation;
-                return newAnimations;
-              } else {
-                return [...prev, updatedAnimation];
-              }
+            setEquipment(prev => {
+              const animations = [...(prev.customPourAnimations ?? [])];
+              const index = animations.findIndex(
+                a => a.id === updatedAnimation.id
+              );
+              if (index >= 0) animations[index] = updatedAnimation;
+              else animations.push(updatedAnimation);
+              return { ...prev, customPourAnimations: animations };
             });
 
             // 确保此动画的预览帧索引被设置为1，以便从头开始播放动画
@@ -829,11 +706,7 @@ const CustomEquipmentForm = forwardRef<
           }
         }
       }
-    }, [
-      currentEditingAnimation,
-      setCustomPourAnimations,
-      setPreviewFrameIndexes,
-    ]);
+    }, [currentEditingAnimation, setPreviewFrameIndexes]);
 
     // 处理注水动画名称变更
     const handlePourAnimationNameChange = useCallback(
@@ -905,13 +778,7 @@ const CustomEquipmentForm = forwardRef<
     const shouldShowCustomShapeControls = selectedPreset === 'custom';
     const shouldShowPourAnimationControls = selectedPreset === 'custom';
 
-    // 获取自定义杯型SVG
-    const customShapeSvg = useMemo(() => {
-      const svg =
-        equipment.customShapeSvg || equipmentRef.current.customShapeSvg;
-      return svg;
-    }, [equipment.customShapeSvg]); // 只依赖于 equipment.customShapeSvg
-
+    const customShapeSvg = equipment.customShapeSvg;
     const activeCupReference = useMemo(
       () =>
         resolveCupReference({
@@ -1684,7 +1551,10 @@ const CustomEquipmentForm = forwardRef<
             <input
               type="text"
               value={equipment.name || ''}
-              onChange={e => handleChange('name', e.target.value)}
+              onChange={e => {
+                const name = e.target.value;
+                setEquipment(prev => ({ ...prev, name }));
+              }}
               className="w-full bg-transparent text-sm leading-none text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-neutral-50 dark:placeholder:text-neutral-500"
               placeholder="输入器具名称"
               autoComplete="off"
@@ -1736,15 +1606,12 @@ const CustomEquipmentForm = forwardRef<
               ariaLabel="杯型"
               value={cupShapeType}
               options={[
-                ...(selectedPreset === 'custom'
-                  ? []
-                  : [{ value: 'default' as const, label: '默认杯型' }]),
                 {
-                  value: 'custom' as const,
+                  value: 'custom',
                   label: equipment.customShapeSvg ? '自定义杯型' : '添加杯型',
                 },
               ]}
-              onChange={handleCupShapeChange}
+              onChange={handleCustomCupShapePreviewClick}
               getPreviewAction={option =>
                 option.value === 'custom'
                   ? {

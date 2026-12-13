@@ -1,53 +1,41 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { CustomEquipment, Method } from '@/lib/core/config';
+import type { EquipmentSave, EquipmentEditor } from '@/lib/equipment/catalog';
 import CustomEquipmentForm, {
   CustomEquipmentFormHandle,
   EquipmentFormDrawerChrome,
 } from './CustomEquipmentForm';
-import { exportEquipment, copyToClipboard } from '@/lib/utils/exportUtils';
 import PageStackDrawer, {
   useDrawerPageStack,
 } from '@/components/common/ui/PageStackDrawer';
 import { modalHistory } from '@/lib/navigation/modalHistory';
 
 interface CustomEquipmentFormModalProps {
-  showForm: boolean;
+  editor: EquipmentEditor | null;
   onClose: () => void;
-  onSave: (equipment: CustomEquipment, methods?: Method[]) => void;
-  editingEquipment?: CustomEquipment;
-  onImport?: () => void;
-  /** 从导入文件回填的数据 */
-  pendingImportData?: {
-    equipment: CustomEquipment;
-    methods?: Method[];
-  } | null;
-  /** 清除待回填数据的回调 */
-  onClearPendingImport?: () => void;
+  onSave: (command: EquipmentSave) => Promise<void>;
+  onImport: () => void;
 }
 
 const CustomEquipmentFormModal: React.FC<CustomEquipmentFormModalProps> = ({
-  showForm,
+  editor,
   onClose,
   onSave,
-  editingEquipment,
   onImport,
-  pendingImportData,
-  onClearPendingImport,
 }) => {
+  const showForm = editor !== null;
+  const editing = editor?.kind === 'edit';
   const formRef = useRef<CustomEquipmentFormHandle>(null);
   const defaultDrawerChrome = useMemo<EquipmentFormDrawerChrome>(
     () => ({
-      title: editingEquipment ? '编辑器具' : '添加器具',
+      title: editing ? '编辑器具' : '添加器具',
       doneDisabled: false,
       canGoBack: false,
     }),
-    [editingEquipment]
+    [editing]
   );
-  const currentEquipment = pendingImportData?.equipment ?? editingEquipment;
-  const pendingMethods = pendingImportData?.methods;
-  const formContextKey = `${showForm ? 'open' : 'closed'}-${
-    currentEquipment?.id || 'new'
-  }-${currentEquipment?.timestamp ?? 0}-${pendingImportData ? 'imported' : 'manual'}`;
+  const formContextKey = editing
+    ? editor.original.id
+    : (editor?.kind ?? 'closed');
   const [drawerChromeState, setDrawerChromeState] = useState(() => ({
     key: formContextKey,
     chrome: defaultDrawerChrome,
@@ -79,7 +67,6 @@ const CustomEquipmentFormModal: React.FC<CustomEquipmentFormModalProps> = ({
   // 处理关闭 - 使用统一历史栈
   const handleClose = () => {
     resetDrawerChrome();
-    onClearPendingImport?.();
     modalHistory.back();
   };
 
@@ -114,20 +101,6 @@ const CustomEquipmentFormModal: React.FC<CustomEquipmentFormModalProps> = ({
     formRef.current?.done();
   };
 
-  const _handleExport = async (equipment: CustomEquipment) => {
-    try {
-      const exportData = exportEquipment(equipment);
-      const success = await copyToClipboard(exportData);
-      if (success) {
-        alert('器具数据已复制到剪贴板');
-      } else {
-        alert('复制失败，请重试');
-      }
-    } catch (_error) {
-      alert('导出失败，请重试');
-    }
-  };
-
   return (
     <PageStackDrawer
       isOpen={showForm}
@@ -144,20 +117,18 @@ const CustomEquipmentFormModal: React.FC<CustomEquipmentFormModalProps> = ({
       {showForm && (
         <CustomEquipmentForm
           ref={formRef}
-          key={`equipment-form-${currentEquipment?.id || 'new'}-${currentEquipment?.timestamp ?? 0}-${pendingImportData ? 'imported' : 'manual'}`}
+          key={formContextKey}
           activeDrawerPage={pageStack.currentPage}
           onOpenEquipmentPicker={() => pageStack.push('equipment-picker')}
           onChromeChange={handleChromeChange}
-          onImport={currentEquipment ? undefined : onImport}
-          onSave={equipment => {
-            // 保存时传递待保存的方案
-            onSave(equipment, pendingMethods);
+          editor={editor}
+          onImport={editor.kind === 'create' ? onImport : undefined}
+          onSave={async command => {
+            await onSave(command);
             resetDrawerChrome();
-            onClearPendingImport?.();
             onClose();
           }}
           onCancel={handleClose}
-          initialEquipment={currentEquipment}
         />
       )}
     </PageStackDrawer>
