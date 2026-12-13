@@ -15,6 +15,7 @@ export function buildRepurchaseBean(
   const {
     id: _id,
     timestamp: _timestamp,
+    stockBaseGrams: _stockBaseGrams,
     overallRating: _overallRating,
     ratingNotes: _ratingNotes,
     sourceGreenBeanId: _sourceGreenBeanId,

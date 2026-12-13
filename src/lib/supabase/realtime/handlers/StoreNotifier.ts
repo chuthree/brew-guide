@@ -9,8 +9,6 @@
  */
 
 import {
-  brewingNoteRepository,
-  coffeeBeanRepository,
   customEquipmentRepository,
   customMethodRepository,
 } from '@/lib/data/repositories';
@@ -73,6 +71,13 @@ export async function notifyStoreDelete(
       useBrewingNoteStore.setState(s => ({
         notes: s.notes.filter(n => n.id !== recordId),
       }));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('brewingNoteDataChanged', {
+            detail: { action: 'delete', noteId: recordId, source: 'remote' },
+          })
+        );
+      }
     } else if (table === SYNC_TABLES.CUSTOM_EQUIPMENTS) {
       const { useCustomEquipmentStore } =
         await import('@/lib/stores/customEquipmentStore');
@@ -156,7 +161,7 @@ export async function notifyStoreUpsert(
 }
 
 /**
- * 从 IndexedDB 刷新所有 Store
+ * 复用 Store 的刷新入口，避免用同步期间读到的旧列表覆盖已提交的修改。
  */
 export async function refreshAllStores(): Promise<void> {
   try {
@@ -164,14 +169,12 @@ export async function refreshAllStores(): Promise<void> {
       (async () => {
         const { useCoffeeBeanStore } =
           await import('@/lib/stores/coffeeBeanStore');
-        const beans = await coffeeBeanRepository.list();
-        useCoffeeBeanStore.getState().setBeans(beans);
+        await useCoffeeBeanStore.getState().refreshBeans();
       })(),
       (async () => {
         const { useBrewingNoteStore } =
           await import('@/lib/stores/brewingNoteStore');
-        const notes = await brewingNoteRepository.list();
-        useBrewingNoteStore.getState().setNotes(notes);
+        await useBrewingNoteStore.getState().refreshNotes();
       })(),
       (async () => {
         const { useCustomEquipmentStore } =

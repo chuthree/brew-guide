@@ -134,6 +134,13 @@ describe('Capacity adjustment corrections (real SQLite)', () => {
       )
     ).toEqual([{ image_id: 'photo' }]);
   });
+  it('changes the basis when converting an adjustment of the same amount', async () => {
+    await mutate(convert, { coffeeGrams: 20 });
+    expect(await getCoffeeBean(db.driver, 'a')).toMatchObject({
+      remaining: '60',
+      stockBaseGrams: 80,
+    });
+  });
   it('converts and relinks to another bean', async () => {
     await mutate(convert, { beanId: 'b', coffeeGrams: 12 });
     expect(await balance()).toBe(80);

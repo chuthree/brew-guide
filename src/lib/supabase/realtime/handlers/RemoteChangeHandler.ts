@@ -27,9 +27,16 @@ import {
 } from '../conflictResolver';
 import { notifyStoreDelete, notifyStoreUpsert } from './StoreNotifier';
 import { offlineQueue } from '../offlineQueue';
+import { mergeBeanStock } from '../stock';
 import type { RealtimeSyncTable, CloudRecord } from '../types';
 import type { BrewingNote, CustomEquipment, Method } from '@/lib/core/config';
 import type { CoffeeBean } from '@/types/app';
+
+async function publishNoteStock(beans: CoffeeBean[]) {
+  for (const bean of beans) {
+    await notifyStoreUpsert(SYNC_TABLES.COFFEE_BEANS, bean.id, { ...bean });
+  }
+}
 
 type PostgresPayload = RealtimePostgresChangesPayload<Record<string, unknown>>;
 
@@ -144,7 +151,11 @@ export class RemoteChangeHandler {
       } else if (table === SYNC_TABLES.COFFEE_BEANS) {
         await coffeeBeanPersistence.deleteWithImages(recordId);
       } else {
-        await brewingNotePersistence.deleteWithImages(recordId);
+        const changes = await brewingNotePersistence.deleteWithInventory(
+          recordId,
+          { origin: 'remote' }
+        );
+        await publishNoteStock(changes.beans);
       }
       await notifyStoreDelete(table, recordId);
     }
@@ -207,7 +218,10 @@ export class RemoteChangeHandler {
         await notifyStoreUpsert(table, recordId, remoteData);
       } else if (table === SYNC_TABLES.COFFEE_BEANS) {
         const beanForStore = await coffeeBeanPersistence.saveWithImages(
-          remoteData as unknown as CoffeeBean,
+          await mergeBeanStock(
+            remoteData as unknown as CoffeeBean,
+            localRecord as CoffeeBean | undefined
+          ),
           {
             generateThumbnails: false,
           }
@@ -218,14 +232,12 @@ export class RemoteChangeHandler {
           beanForStore as unknown as Record<string, unknown>
         );
       } else if (table === SYNC_TABLES.BREWING_NOTES) {
-        const noteForStore = await brewingNotePersistence.saveWithImages(
-          remoteData as unknown as BrewingNote
+        const changes = await brewingNotePersistence.saveWithInventory(
+          remoteData as unknown as BrewingNote,
+          { origin: 'remote' }
         );
-        await notifyStoreUpsert(
-          table,
-          recordId,
-          noteForStore as unknown as Record<string, unknown>
-        );
+        await publishNoteStock(changes.beans);
+        await notifyStoreUpsert(table, recordId, { ...changes.note });
       }
     }
     // 如果本地数据更新，则忽略远程变更

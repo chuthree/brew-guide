@@ -491,7 +491,8 @@ export class RealtimeSyncService {
     table: RealtimeSyncTable,
     action: 'create' | 'update' | 'delete',
     recordId: string,
-    _data?: Record<string, unknown>
+    _data?: Record<string, unknown>,
+    queued = false
   ): Promise<void> {
     if (!recordId) {
       console.error(`[RealtimeSync] syncLocalChange: recordId 不能为空`);
@@ -500,11 +501,12 @@ export class RealtimeSyncService {
 
     try {
       // Online and offline writes share one durable, ordered upload path.
-      await offlineQueue.enqueue(
-        table,
-        action === 'delete' ? 'delete' : 'upsert',
-        recordId
-      );
+      if (!queued)
+        await offlineQueue.enqueue(
+          table,
+          action === 'delete' ? 'delete' : 'upsert',
+          recordId
+        );
       await this.updatePendingCount();
       if (this.isOnline && this.client) {
         await this.syncRunPromise;
@@ -678,6 +680,8 @@ export class RealtimeSyncService {
     const isCurrent = () =>
       revision === this.connectionRevision && !!this.client;
     const nextChange = this.remoteChangeQueue.then(async () => {
+      // Resolve live changes against the complete scan, including any matching rows it fetched.
+      if (this.syncRunPromise) await this.syncRunPromise;
       if (!isCurrent()) return;
       const success = await duringScreenWakeLock(() =>
         remoteChangeHandler.handleChange(table, payload, isCurrent)
@@ -741,8 +745,8 @@ export class RealtimeSyncService {
   private setupLocalChangeListeners(): void {
     localChangeListener.start(
       // 数据变更回调
-      (table, action, recordId, data) => {
-        this.syncLocalChange(table, action, recordId, data);
+      (table, action, recordId, data, queued) => {
+        void this.syncLocalChange(table, action, recordId, data, queued);
       },
       // 设置变更回调（带防抖）
       () => {

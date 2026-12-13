@@ -154,7 +154,9 @@ for (const backend of ['Dexie', 'SQLite'] as const) {
     });
     it('edits deltas while preserving consumed roasted stock and rejects stale edits', async () => {
       const first = await save(command());
-      await put([{ ...(await balance('output')), remaining: '100' }]);
+      await put([
+        { ...(await balance('output')), remaining: '100', stockBaseGrams: 120 },
+      ]);
       const edit = command({
         expectedUpdatedAt: first.note!.updatedAt,
         draft: {
@@ -169,6 +171,7 @@ for (const backend of ['Dexie', 'SQLite'] as const) {
       expect(await balance('output')).toMatchObject({
         capacity: '90',
         remaining: '70',
+        stockBaseGrams: 90,
       });
       await expect(save(edit)).rejects.toThrow('已变化');
       expect((await balance('a')).remaining).toBe('380');

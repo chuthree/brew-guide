@@ -91,6 +91,7 @@ import { RealtimeSyncService } from './RealtimeSyncService';
 
 type RealtimeSyncServiceTestAccess = {
   client: unknown;
+  syncRunPromise: Promise<void> | null;
   isOnline: boolean;
   setupRealtimeChannel: () => Promise<void>;
   updatePendingCount: () => Promise<void>;
@@ -183,6 +184,25 @@ describe('RealtimeSyncService.connect', () => {
 
     expect(createClientMock).toHaveBeenCalledTimes(1);
     expect(serviceTestAccess.setupRealtimeChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies live notes after the in-flight scan has committed its history', async () => {
+    serviceTestAccess.client = {};
+    let finishScan!: () => void;
+    serviceTestAccess.syncRunPromise = new Promise<void>(resolve => {
+      finishScan = resolve;
+    });
+    const live = serviceTestAccess.handleRemoteChange(
+      'brewing_notes',
+      {} as never
+    );
+    await Promise.resolve();
+    const callsDuringScan = handleRemoteChangeMock.mock.calls.length;
+    finishScan();
+    await live;
+    serviceTestAccess.syncRunPromise = null;
+    expect(callsDuringScan).toBe(0);
+    expect(handleRemoteChangeMock).toHaveBeenCalledTimes(1);
   });
 
   it('serializes remote changes from different tables', async () => {

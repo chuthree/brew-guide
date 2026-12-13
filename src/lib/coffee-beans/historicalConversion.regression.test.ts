@@ -156,11 +156,10 @@ describe('historical conversion diagnostic boundaries', () => {
     const {
       note: saved,
       beans: [updated],
-    } = await prepareBrewingNoteInventory(
-      note('101g'),
-      undefined,
-      async () => bean
-    );
+    } = await prepareBrewingNoteInventory(note('101g'), undefined, {
+      getBean: async () => bean,
+      listByBeanId: async () => [],
+    });
     const graph = analyzeHistoricalConversion(updated, [updated], [saved!]);
     expect(graph.usage).toBe(100);
     expect(
@@ -183,11 +182,10 @@ describe('future precision regression', () => {
   it.each(['15.01g', '15.001g', '0.001g'])(
     'a saved %s note can be converted without inventing inventory',
     async coffee => {
-      const saved = await prepareBrewingNoteInventory(
-        note(coffee),
-        undefined,
-        async () => bean
-      );
+      const saved = await prepareBrewingNoteInventory(note(coffee), undefined, {
+        getBean: async () => bean,
+        listByBeanId: async () => [],
+      });
       const updated = saved.beans[0] ?? bean;
       const graph = analyzeHistoricalConversion(
         updated,

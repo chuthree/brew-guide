@@ -11,7 +11,7 @@ import type { PendingOperation } from '@/lib/supabase/realtime/types';
 import type { ImageRecompressionStats } from '@/lib/images/imageRecompression';
 import type {
   BrewingNoteInventoryChanges,
-  BrewingNoteSaveOptions,
+  InventoryWriteOptions,
 } from '@/lib/notes/inventory';
 
 export interface LegacySettingEntry {
@@ -124,13 +124,12 @@ export interface BrewingNoteImageRepository {
 export interface BrewingNotePersistence {
   saveWithInventory(
     note: BrewingNote,
-    options?: BrewingNoteSaveOptions
+    options?: InventoryWriteOptions
   ): Promise<BrewingNoteInventoryChanges>;
   deleteWithInventory(
     id: string,
-    options?: { expectedRecord?: BrewingNote }
+    options?: InventoryWriteOptions<{ expectedRecord?: BrewingNote }>
   ): Promise<BrewingNoteInventoryChanges>;
-  /** expectedRecord adds an optimistic guard on native SQLite backends. */
   saveWithImages(
     note: BrewingNote,
     options?: { expectedRecord?: BrewingNote }

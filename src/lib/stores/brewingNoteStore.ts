@@ -39,15 +39,20 @@ function publishInventoryChanges(changes: BrewingNoteInventoryChanges) {
   if (!changes.beans.length) return;
   const store = getCoffeeBeanStore();
   const updatedIds = new Set(changes.beans.map(bean => bean.id));
-  store.setBeans([
-    ...store.beans.filter(bean => !updatedIds.has(bean.id)),
-    ...changes.beans,
-  ]);
+  store.setBeans(
+    [...store.beans.filter(bean => !updatedIds.has(bean.id)), ...changes.beans],
+    store.initialized
+  );
   if (typeof window !== 'undefined') {
     for (const bean of changes.beans)
       window.dispatchEvent(
         new CustomEvent('coffeeBeanDataChanged', {
-          detail: { action: 'update', beanId: bean.id, bean },
+          detail: {
+            action: 'update',
+            beanId: bean.id,
+            bean,
+            queued: changes.queued,
+          },
         })
       );
   }
@@ -68,10 +73,7 @@ interface BrewingNoteStore {
     note: BrewingNote,
     options?: BrewingNoteSaveOptions
   ) => Promise<BrewingNote>;
-  updateNote: (
-    id: string,
-    updates: Partial<BrewingNote>
-  ) => Promise<BrewingNote | null>;
+  updateNoteMemo: (id: string, notes: string) => Promise<void>;
   deleteNote: (id: string) => Promise<boolean>;
 
   setNotes: (notes: BrewingNote[], initialized?: boolean) => void;
@@ -87,62 +89,6 @@ let noteLoadPromise: Promise<void> | null = null;
 
 export const useBrewingNoteStore = create<BrewingNoteStore>()(
   subscribeWithSelector((set, get) => {
-    const updateNoteInMutation = async (
-      id: string,
-      updates: Partial<BrewingNote>,
-      existingNote: BrewingNote | undefined
-    ) => {
-      if (!existingNote) return null;
-
-      // 检测需要移除的变动记录字段（显式设为 undefined 表示要删除）
-      const shouldRemoveSource =
-        'source' in updates && updates.source === undefined;
-      const shouldRemoveQuickDecrement =
-        'quickDecrementAmount' in updates &&
-        updates.quickDecrementAmount === undefined;
-      const shouldRemoveChangeRecord =
-        'changeRecord' in updates && updates.changeRecord === undefined;
-
-      const updatedNote = normalizeBrewingNote({
-        ...existingNote,
-        ...updates,
-        id,
-        // 如果 updates 包含 timestamp，使用它（用户修改了记录时间）；否则保留原始创建时间
-        timestamp:
-          'timestamp' in updates && updates.timestamp !== undefined
-            ? updates.timestamp
-            : existingNote.timestamp,
-        updatedAt: Math.max(
-          Date.now(),
-          (existingNote.updatedAt ?? existingNote.timestamp) + 1
-        ), // 更新时间用于同步
-      } as BrewingNote).note;
-
-      // 移除变动记录字段
-      if (shouldRemoveSource) delete (updatedNote as any).source;
-      if (shouldRemoveQuickDecrement)
-        delete (updatedNote as any).quickDecrementAmount;
-      if (shouldRemoveChangeRecord) delete (updatedNote as any).changeRecord;
-
-      const savedNote = await brewingNotePersistence.saveWithImages(
-        updatedNote,
-        { expectedRecord: existingNote }
-      );
-      const savedEventNote =
-        await brewingNoteImageRepository.mergeNote(savedNote);
-      set(state => ({
-        notes: state.notes.map(n => (n.id === id ? savedNote : n)),
-      }));
-
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('brewingNoteDataChanged', {
-            detail: { action: 'update', noteId: id, note: savedEventNote },
-          })
-        );
-      }
-      return savedEventNote;
-    };
     const deleteNoteInMutation = async (
       id: string,
       expectedRecord: BrewingNote | undefined
@@ -168,14 +114,14 @@ export const useBrewingNoteStore = create<BrewingNoteStore>()(
         const changes = await brewingNotePersistence.deleteWithInventory(id, {
           expectedRecord,
         });
+        set(state => ({ notes: state.notes.filter(n => n.id !== id) }));
         publishInventoryChanges(changes);
         await markExpectedCoreDataDeletionIfEmpty();
-        set(state => ({ notes: state.notes.filter(n => n.id !== id) }));
 
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
             new CustomEvent('brewingNoteDataChanged', {
-              detail: { action: 'delete', noteId: id },
+              detail: { action: 'delete', noteId: id, queued: changes.queued },
             })
           );
         }
@@ -279,15 +225,15 @@ export const useBrewingNoteStore = create<BrewingNoteStore>()(
             options
           );
           const savedNote = changes.note!;
-          const eventNote =
-            await brewingNoteImageRepository.mergeNote(savedNote);
-          publishInventoryChanges(changes);
           set(state => ({
             notes: [
               savedNote,
               ...state.notes.filter(current => current.id !== savedNote.id),
             ],
           }));
+          publishInventoryChanges(changes);
+          const eventNote =
+            await brewingNoteImageRepository.mergeNote(savedNote);
           await clearExpectedCoreDataDeletion();
           if (typeof window !== 'undefined' && !changes.unchanged) {
             window.dispatchEvent(
@@ -296,6 +242,7 @@ export const useBrewingNoteStore = create<BrewingNoteStore>()(
                   action: changes.created ? 'create' : 'update',
                   noteId: savedNote.id,
                   note: eventNote,
+                  queued: changes.queued,
                 },
               })
             );
@@ -303,20 +250,33 @@ export const useBrewingNoteStore = create<BrewingNoteStore>()(
           return eventNote;
         },
 
-        updateNote: registerCoordinatedAction(
-          (id: string, updates: Partial<BrewingNote>) => {
-            const snapshot = get().notes.find(record => record.id === id);
-            return withDataMutation(() =>
-              updateNoteInMutation(id, updates, snapshot)
+        updateNoteMemo: async (id, notes) => {
+          // Read after earlier edits commit. A keystroke owns only the memo.
+          const current = await brewingNoteRepository.get(id);
+          if (!current || current.notes === notes) return;
+
+          const saved = await brewingNotePersistence.saveWithImages(
+            {
+              ...current,
+              notes,
+              updatedAt: Math.max(
+                Date.now(),
+                (current.updatedAt ?? current.timestamp) + 1
+              ),
+            },
+            { expectedRecord: current }
+          );
+          set(state => ({
+            notes: state.notes.map(note => (note.id === id ? saved : note)),
+          }));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('brewingNoteDataChanged', {
+                detail: { action: 'update', noteId: id, note: saved },
+              })
             );
-          },
-          (id: string, updates: Partial<BrewingNote>) =>
-            updateNoteInMutation(
-              id,
-              updates,
-              get().notes.find(record => record.id === id)
-            )
-        ),
+          }
+        },
 
         deleteNote: registerCoordinatedAction(
           (id: string) => {
@@ -369,7 +329,13 @@ export const useBrewingNoteStore = create<BrewingNoteStore>()(
           await get().loadNotes();
         },
       },
-      ['addNote', 'saveNoteWithInventory', 'upsertNote', 'removeNote']
+      [
+        'addNote',
+        'saveNoteWithInventory',
+        'updateNoteMemo',
+        'upsertNote',
+        'removeNote',
+      ]
     );
   })
 );

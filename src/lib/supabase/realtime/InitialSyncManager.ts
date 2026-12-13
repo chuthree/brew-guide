@@ -1,6 +1,7 @@
 import { withDataMutation } from '@/lib/data/mutationCoordinator';
 import type { FirstSyncCount } from '@/lib/stores/firstSupabaseSync';
 import { offlineQueue } from './offlineQueue';
+import { mergeBeanStock, reconcileAllStock } from './stock';
 /**
  * 初始同步管理器
  *
@@ -971,7 +972,11 @@ export class InitialSyncManager {
             if (table === SYNC_TABLES.COFFEE_BEANS) {
               for (let index = 0; index < validRecords.length; index++) {
                 this.throwIfAborted();
-                const record = validRecords[index] as CoffeeBean;
+                const remote = validRecords[index] as CoffeeBean;
+                const record = await mergeBeanStock(
+                  remote,
+                  currentById.get(remote.id) as CoffeeBean | undefined
+                );
                 await writeLocalRecordWithDiagnostics(
                   table,
                   record,
@@ -1040,6 +1045,15 @@ export class InitialSyncManager {
           ) {
             await markExpectedCoreDataDeletionIfEmpty();
           }
+        }
+
+        if (table === SYNC_TABLES.BREWING_NOTES) {
+          // Include local saves made while downloading, even on an interrupted scan's retry.
+          const notes = currentById as Map<string, BrewingNote>;
+          for (const note of toDownload)
+            notes.set(note.id, note as BrewingNote);
+          for (const id of toDeleteLocal) notes.delete(id);
+          await reconcileAllStock(notes.values());
         }
       });
 

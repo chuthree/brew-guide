@@ -575,20 +575,7 @@ const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
       if (!noteId) return;
 
       try {
-        // 更新备注 - 保留换行符，不使用 trim()
-        await useBrewingNoteStore.getState().updateNote(noteId, {
-          notes: newNotes,
-        });
-
-        // 触发数据更新事件
-        window.dispatchEvent(
-          new CustomEvent('brewingNoteDataChanged', {
-            detail: {
-              action: 'update',
-              noteId,
-            },
-          })
-        );
+        await useBrewingNoteStore.getState().updateNoteMemo(noteId, newNotes);
       } catch (error) {
         console.error('保存备注失败:', error);
       }

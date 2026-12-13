@@ -20,7 +20,8 @@ export type SyncCallback = (
   table: RealtimeSyncTable,
   action: 'create' | 'update' | 'delete',
   recordId: string,
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>,
+  queued?: boolean
 ) => void;
 
 /**
@@ -48,7 +49,7 @@ export class LocalChangeListener {
 
     // 咖啡豆变更
     const handleBeanChange = (e: CustomEvent) => {
-      const { action, beanId, bean, source } = e.detail;
+      const { action, beanId, bean, source, queued } = e.detail;
       if (source === 'remote') return;
 
       // 只有非删除操作才需要数据对象
@@ -61,12 +62,12 @@ export class LocalChangeListener {
       }
 
       const normalizedAction = action === 'add' ? 'create' : action;
-      onSync(SYNC_TABLES.COFFEE_BEANS, normalizedAction, id, bean);
+      onSync(SYNC_TABLES.COFFEE_BEANS, normalizedAction, id, bean, queued);
     };
 
     // 冲煮记录变更
     const handleNoteChange = (e: CustomEvent) => {
-      const { action, noteId, note, source } = e.detail;
+      const { action, noteId, note, source, queued } = e.detail;
       if (source === 'remote') return;
 
       // 只有非删除操作才需要数据对象
@@ -79,7 +80,7 @@ export class LocalChangeListener {
       }
 
       const normalizedAction = action === 'add' ? 'create' : action;
-      onSync(SYNC_TABLES.BREWING_NOTES, normalizedAction, id, note);
+      onSync(SYNC_TABLES.BREWING_NOTES, normalizedAction, id, note, queued);
     };
 
     // 器具变更

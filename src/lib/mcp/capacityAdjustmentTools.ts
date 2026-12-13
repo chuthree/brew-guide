@@ -7,8 +7,10 @@ import {
 } from '@/lib/data/sqlite/repositories/coffeeBean';
 import {
   getBrewingNote,
+  listBrewingNotesByBeanId,
   saveBrewingNote,
 } from '@/lib/data/sqlite/repositories/brewingNote';
+import { applyStockCorrection, totalBrewUsage } from '@/lib/notes/inventory';
 import { parseCoffeeBeanAmount } from '@/lib/coffee-beans/amount';
 import { stripCoffeeBeanImages } from '@/lib/coffee-beans/imageRecords';
 import { stripBrewingNoteImages } from '@/lib/notes/imageRecords';
@@ -219,14 +221,20 @@ export async function mutateCapacityAdjustmentTool(
       invalid(
         'The correction would exceed current bean capacity; reconcile capacity first'
       );
-    if (Math.abs(delta) > 1e-9)
+    const usageChange = converting && id === targetId ? -nextEffect : 0;
+    if (Math.abs(delta) > 1e-9 || usageChange)
       plans.push({
         before: bean,
-        after: {
-          ...bean,
-          remaining: fmt(remaining),
-          timestamp: Math.max(Date.now(), bean.timestamp + 1),
-        },
+        after: applyStockCorrection(
+          bean,
+          {
+            ...bean,
+            remaining: fmt(remaining),
+            timestamp: Math.max(Date.now(), bean.timestamp + 1),
+          },
+          totalBrewUsage(await listBrewingNotesByBeanId(tx, id)),
+          usageChange
+        ),
       });
   }
   const after: BrewingNote = {

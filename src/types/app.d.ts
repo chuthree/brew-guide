@@ -47,6 +47,8 @@ export interface CoffeeBean {
   backImage?: string; // 背面图片
   capacity?: string; // 容量
   remaining?: string; // 剩余量
+  /** 含盘点调整的库存基准。余量由基准减去笔记实际扣量得出。 */
+  stockBaseGrams?: number;
   price?: string; // 价格
 
   // 产品特性

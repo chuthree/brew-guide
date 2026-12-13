@@ -21,6 +21,10 @@ export interface BrewingNoteSaveOptions {
   initializeBeanId?: string;
 }
 
+export type InventoryWriteOptions<T = BrewingNoteSaveOptions> =
+  | (T & { origin?: 'local' })
+  | { origin: 'remote'; expectedRecord?: never };
+
 export class BrewingNoteEditConflict extends RecordConflictError {
   readonly logs: string[];
 
@@ -79,11 +83,13 @@ function reconcileBrewingNoteEdit(
 }
 
 export interface BrewingNoteInventoryChanges {
+  origin: 'local' | 'remote';
   note?: BrewingNote;
   beans: CoffeeBean[];
   created: boolean;
   unchanged?: boolean;
   deletedAt?: number;
+  queued?: boolean;
 }
 
 /** The outbox is committed together with the note, images and stock. */
@@ -93,6 +99,7 @@ export function inventorySyncOperations(
   settings: AppSettings | undefined
 ): PendingOperation[] {
   if (
+    changes.origin === 'remote' ||
     changes.unchanged ||
     !settings?.supabaseSync?.enabled ||
     (settings.activeSyncType && settings.activeSyncType !== 'supabase')
@@ -174,25 +181,150 @@ function stockEffect(note: BrewingNote | undefined): number {
     }
     return change;
   }
+  return -brewUsage(note);
+}
+
+/** Manual adjustments belong to the stock base, roasting has its own inventory. */
+export function brewUsage(note: BrewingNote): number {
   if (note.source === 'quick-decrement') {
-    return -(
+    return (
       parseCoffeeBeanAmount(note.quickDecrementAmount ?? note.params?.coffee) ??
       0
     );
   }
-  return -getBrewingNoteInventoryDeduction(note);
+  return note.source ? 0 : getBrewingNoteInventoryDeduction(note);
+}
+
+/** A refund above capacity is discarded, including in the basis for future brews. */
+export function stockFromUsage(
+  bean: CoffeeBean,
+  base: number,
+  used: number
+): CoffeeBean {
+  const capacity = parseCoffeeBeanAmount(bean.capacity) || Infinity;
+  const stockBaseGrams = Number(
+    formatInventoryAmount(Math.min(base, capacity + used))
+  );
+  return {
+    ...bean,
+    stockBaseGrams,
+    remaining: formatInventoryAmount(Math.max(0, stockBaseGrams - used)),
+  };
+}
+
+export function totalBrewUsage(notes: BrewingNote[]) {
+  return notes.reduce((sum, note) => sum + brewUsage(note), 0);
+}
+
+/** The gap is usage already reflected in the balance while history downloads. */
+export function accountedUsage(bean: CoffeeBean, recorded: number) {
+  const remaining = parseCoffeeBeanAmount(bean.remaining) ?? 0;
+  return Math.max(recorded, (bean.stockBaseGrams ?? 0) - remaining);
+}
+
+/** A stocktake replaces the amount on hand without erasing earlier brews. */
+export function applyStockCorrection(
+  previous: CoffeeBean,
+  edited: CoffeeBean,
+  recorded: number,
+  usageChange = 0
+): CoffeeBean {
+  const remaining = parseCoffeeBeanAmount(edited.remaining);
+  if (remaining === null || edited.beanState === 'green') {
+    const { stockBaseGrams: _base, ...bean } = edited;
+    return bean;
+  }
+  const used = accountedUsage(previous, recorded) + usageChange;
+  return {
+    ...edited,
+    stockBaseGrams: Number(formatInventoryAmount(remaining + used)),
+  };
+}
+
+/** A local debit is new. A remote debit may already be in the downloaded balance.
+ * Only a reduction in this note's dose can release previously charged stock. */
+export function applyBrewDelta(
+  bean: CoffeeBean,
+  recorded: number,
+  delta: number,
+  origin: 'local' | 'remote'
+): CoffeeBean {
+  const remaining = parseCoffeeBeanAmount(bean.remaining) ?? 0;
+  const base = bean.stockBaseGrams ?? remaining + recorded;
+  const used = accountedUsage(bean, recorded);
+  const nextUsed =
+    origin === 'remote' && delta < 0
+      ? Math.max(used, recorded - delta)
+      : used - delta;
+  return stockFromUsage(bean, base, nextUsed);
+}
+
+interface InventoryReader {
+  getBean(id: string): Promise<CoffeeBean | undefined>;
+  listByBeanId(id: string): Promise<BrewingNote[]>;
+}
+
+async function recordedUsage(inventory: InventoryReader, id: string) {
+  return totalBrewUsage(await inventory.listByBeanId(id));
+}
+
+function usageForBean(id: string, note?: BrewingNote) {
+  return note?.beanId === id ? brewUsage(note) : 0;
+}
+
+/** A remote note already contains the actual deduction and its version.
+ * Replace its contribution by ID, without running a second local command. */
+async function mergeRemoteNote(
+  note: BrewingNote | undefined,
+  previous: BrewingNote | undefined,
+  inventory: InventoryReader
+): Promise<BrewingNoteInventoryChanges> {
+  const beans: CoffeeBean[] = [];
+  for (const id of new Set([previous?.beanId, note?.beanId])) {
+    if (!id) continue;
+    const before = usageForBean(id, previous);
+    const after = usageForBean(id, note);
+    if (before === after) continue;
+    const bean = await inventory.getBean(id);
+    if (
+      !bean ||
+      bean.beanState === 'green' ||
+      parseCoffeeBeanAmount(bean.remaining) === null
+    )
+      continue;
+    const updated = applyBrewDelta(
+      bean,
+      await recordedUsage(inventory, id),
+      before - after,
+      'remote'
+    );
+    if (
+      updated.remaining !== bean.remaining ||
+      updated.stockBaseGrams !== bean.stockBaseGrams
+    )
+      beans.push(updated);
+  }
+  return { origin: 'remote', note, beans, created: !previous };
 }
 
 /** Read and compute inside the backend transaction; publish only after commit. */
 export async function prepareBrewingNoteInventory(
   next: BrewingNote | undefined,
   previous: BrewingNote | undefined,
-  getBean: (id: string) => Promise<CoffeeBean | undefined>,
-  options: BrewingNoteSaveOptions = {}
+  inventory: InventoryReader,
+  options: InventoryWriteOptions = {}
 ): Promise<BrewingNoteInventoryChanges> {
+  if (options.origin === 'remote')
+    return mergeRemoteNote(next, previous, inventory);
   if (next && previous && !options.expectedRecord) {
     // A create retry keeps its original ID and must never apply stock twice.
-    return { note: previous, beans: [], created: false, unchanged: true };
+    return {
+      origin: 'local',
+      note: previous,
+      beans: [],
+      created: false,
+      unchanged: true,
+    };
   }
   if (next && options.expectedRecord)
     next = reconcileBrewingNoteEdit(next, options.expectedRecord, previous);
@@ -210,7 +342,7 @@ export async function prepareBrewingNoteInventory(
   const beans = new Map<string, CoffeeBean>();
   for (const id of new Set([previous?.beanId, note?.beanId])) {
     if (!id) continue;
-    let bean = await getBean(id);
+    let bean = await inventory.getBean(id);
     if (!bean && options.newBean?.id === id) bean = options.newBean;
     if (bean) beans.set(id, bean);
   }
@@ -227,6 +359,7 @@ export async function prepareBrewingNoteInventory(
       capacity: amount > 0 ? `${formatInventoryAmount(amount)}g` : '',
       remaining: formatInventoryAmount(amount),
     };
+    delete initialized.stockBaseGrams;
     beans.set(bean.id, initialized);
     changedBeans.set(bean.id, initialized);
   }
@@ -266,8 +399,17 @@ export async function prepareBrewingNoteInventory(
     const effect = deduction === undefined ? stockEffect(note) : -deduction;
     deltas.set(note.beanId, (deltas.get(note.beanId) ?? 0) + effect);
   }
+  const adjustment =
+    previous?.source === 'capacity-adjustment' ||
+    note?.source === 'capacity-adjustment';
   for (const [id, delta] of deltas) {
-    if (Math.abs(delta) < 0.000001) continue;
+    // Converting an adjustment into an equal dose changes the basis even at zero net delta.
+    const before = usageForBean(id, previous);
+    if (
+      Math.abs(delta) < 0.000001 &&
+      (!adjustment || before === usageForBean(id, note))
+    )
+      continue;
     const bean = beans.get(id);
     if (!bean) {
       if (id === note?.beanId) throw new Error('咖啡豆不存在，请重新选择');
@@ -293,16 +435,24 @@ export async function prepareBrewingNoteInventory(
       deduction = Math.max(0, available);
       if (remaining === 0) continue;
     }
-    let amount = Math.max(0, nextRemaining);
-    const capacity = parseCoffeeBeanAmount(bean.capacity);
-    if (delta > 0 && capacity !== null && capacity > 0) {
-      amount = Math.min(amount, capacity);
+    const updated = { ...bean, timestamp: Math.max(now, bean.timestamp + 1) };
+    const recorded = await recordedUsage(inventory, id);
+    const after = note?.beanId === id ? (deduction ?? brewUsage(note)) : 0;
+    if (bean.beanState === 'green' || adjustment) {
+      const capacity = parseCoffeeBeanAmount(bean.capacity) || Infinity;
+      updated.remaining = formatInventoryAmount(
+        Math.min(capacity, Math.max(0, nextRemaining))
+      );
+      changedBeans.set(
+        id,
+        applyStockCorrection(bean, updated, recorded, after - before)
+      );
+    } else {
+      changedBeans.set(
+        id,
+        applyBrewDelta(updated, recorded, before - after, 'local')
+      );
     }
-    changedBeans.set(id, {
-      ...bean,
-      remaining: formatInventoryAmount(amount),
-      timestamp: Math.max(now, bean.timestamp + 1),
-    });
   }
   if (note) setBrewingNoteInventoryDeduction(note, deduction);
   if (!previous && note?.source === 'capacity-adjustment' && note.beanId) {
@@ -326,6 +476,7 @@ export async function prepareBrewingNoteInventory(
     }
   }
   return {
+    origin: 'local',
     note,
     beans: [...changedBeans.values()],
     created: !previous,

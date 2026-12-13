@@ -13,6 +13,9 @@ import {
 } from '@/lib/coffee-beans/beanCapacity';
 import { buildNoteInput as buildNote, noteDose } from './noteInput';
 import {
+  applyBrewDelta,
+  applyStockCorrection,
+  totalBrewUsage,
   getBrewingNoteDeductionTarget,
   getBrewingNoteInventoryDeduction,
   setBrewingNoteInventoryDeduction,
@@ -462,51 +465,47 @@ function buildBean(fields: Arguments, previous?: CoffeeBean): CoffeeBean {
   return normalizeCoffeeBean(bean, { ensureFlavorArray: true });
 }
 
-function remainingAfterDelta(bean: CoffeeBean, delta: number): number {
+async function stockAfterNoteChange(
+  tx: SqliteExecutor,
+  bean: CoffeeBean,
+  delta: number,
+  adjustment: boolean
+): Promise<CoffeeBean> {
   const current = amount(bean.remaining);
   if (current === null)
     throw new McpToolError(
       'INVALID_INVENTORY',
       'The linked bean has no valid remaining grams. Correct its inventory first.'
     );
-  const capacity = amount(bean.capacity);
-  const next = Math.max(0, current + delta);
-  return Number(
-    gramText(
-      delta > 0 && capacity !== null && capacity > 0
-        ? Math.min(next, capacity)
-        : next
-    )
-  );
+  if (current + delta < -0.000001 && !adjustment)
+    throw new McpToolError(
+      'INSUFFICIENT_INVENTORY',
+      `The linked bean has ${current}g remaining and cannot consume ${Math.abs(delta)}g.`
+    );
+  const recorded = totalBrewUsage(await listBrewingNotesByBeanId(tx, bean.id));
+  if (!adjustment) return applyBrewDelta(bean, recorded, delta, 'local');
+  const capacity = amount(bean.capacity) || Infinity;
+  const remaining = gramText(Math.min(capacity, Math.max(0, current + delta)));
+  return applyStockCorrection(bean, { ...bean, remaining }, recorded);
 }
 
 /** Uses current persisted data and composes note + all affected stock in the same transaction. */
 async function changeStock(
   tx: SqliteExecutor,
   deltas: Map<string, number>,
-  clampDecrement = false
+  adjustment = false
 ): Promise<MutationChange[]> {
   const changes: MutationChange[] = [];
   for (const [id, delta] of deltas) {
     if (Math.abs(delta) < 0.000001) continue;
     const before = await requireBean(tx, id);
-    const current = amount(before.remaining);
-    if (current === null)
-      throw new McpToolError(
-        'INVALID_INVENTORY',
-        'The linked bean has no valid remaining grams. Correct its inventory before recording consumption.'
-      );
-    const next = current + delta;
-    if (next < -0.000001 && !clampDecrement)
-      throw new McpToolError(
-        'INSUFFICIENT_INVENTORY',
-        `The linked bean has ${current}g remaining and cannot consume ${Math.abs(delta)}g.`
-      );
-    const after = {
-      ...stripCoffeeBeanImages(before),
-      remaining: gramText(remainingAfterDelta(before, delta)),
-      timestamp: timestampAfter(before.timestamp),
-    };
+    const after = await stockAfterNoteChange(
+      tx,
+      stripCoffeeBeanImages(before),
+      delta,
+      adjustment
+    );
+    after.timestamp = timestampAfter(before.timestamp);
     await saveCoffeeBean(tx, after);
     changes.push({
       entity: 'bean',
@@ -1072,6 +1071,15 @@ async function performMutation(
       (await listBrewingNotesByBeanId(tx, id)).length
     )
       invalid('Cannot change bean state while brewing records reference it');
+    if (
+      before.remaining !== after.remaining ||
+      before.beanState !== after.beanState
+    )
+      after = applyStockCorrection(
+        before,
+        after,
+        totalBrewUsage(await listBrewingNotesByBeanId(tx, id))
+      );
     await saveCoffeeBean(tx, after);
     const recordChanges = [await recordChange('bean', before, after)];
     let adjustmentNote: BrewingNote | undefined;
@@ -1147,14 +1155,13 @@ async function performMutation(
         changes: [],
         summary: `库存未变化：${before.name}`,
       };
-    const after = {
+    const edited = {
       ...stripCoffeeBeanImages(before),
       remaining: gramText(next),
       timestamp: timestampAfter(before.timestamp),
     };
-    validateBean(after);
-    await saveCoffeeBean(tx, after);
-    const persistedNext = amount(after.remaining)!;
+    validateBean(edited);
+    const persistedNext = amount(edited.remaining)!;
     const delta = Number((persistedNext - current).toFixed(3));
     const quick =
       args.recordType === 'quick-decrement' ||
@@ -1168,6 +1175,14 @@ async function performMutation(
       );
     if (quick && (args.deltaGrams === undefined || delta >= 0))
       invalid('Quick decrement requires a negative deltaGrams');
+    const recorded = totalBrewUsage(await listBrewingNotesByBeanId(tx, id));
+    const after = applyStockCorrection(
+      before,
+      edited,
+      recorded,
+      quick ? -delta : 0
+    );
+    await saveCoffeeBean(tx, after);
     const note: BrewingNote = {
       id: nanoid(),
       ...(quick
@@ -1813,6 +1828,15 @@ async function readTool(
       const linkedBean = note?.beanId
         ? await getCoffeeBean(tx, note.beanId)
         : undefined;
+      const restored =
+        note && linkedBean
+          ? await stockAfterNoteChange(
+              tx,
+              linkedBean,
+              noteStockReversal(note),
+              note.source === 'capacity-adjustment'
+            )
+          : undefined;
       return {
         entity,
         id,
@@ -1833,10 +1857,7 @@ async function readTool(
                   recordedDoseGrams:
                     note.source === 'capacity-adjustment' ? 0 : noteDose(note),
                   deltaGrams: noteStockReversal(note),
-                  resultingRemainingGrams: remainingAfterDelta(
-                    linkedBean,
-                    noteStockReversal(note)
-                  ),
+                  resultingRemainingGrams: amount(restored?.remaining),
                   currentRemainingGrams: amount(linkedBean.remaining),
                   cappedAtCapacityGrams: amount(linkedBean.capacity),
                 }

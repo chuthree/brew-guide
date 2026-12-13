@@ -1,6 +1,9 @@
 import { db } from '@/lib/core/db';
 import type { BrewGuideDB } from '@/lib/core/db';
-import { brewingNoteRepository } from '@/lib/data/adapters/dexie/brewingNoteRepository';
+import {
+  brewingNoteRepository,
+  createDexieBrewingNoteRepository,
+} from '@/lib/data/adapters/dexie/brewingNoteRepository';
 import type {
   BrewingNoteImageRepository,
   BrewingNotePersistence,
@@ -37,7 +40,8 @@ const getRecordImages = (record: {
 
 async function saveBrewingNoteWithImagesInDatabase(
   note: BrewingNote,
-  database: BrewGuideDB = db
+  database: BrewGuideDB = db,
+  expectedRecord?: BrewingNote
 ): Promise<BrewingNote> {
   const { note: strippedNote, imageRecord } = splitBrewingNoteImages(note);
 
@@ -47,6 +51,12 @@ async function saveBrewingNoteWithImagesInDatabase(
     database.brewingNoteImages,
     database.brewingNoteImageThumbnails,
     async () => {
+      if (expectedRecord) {
+        assertRecordUnchanged(
+          brewingNoteSnapshot(await database.brewingNotes.get(note.id)),
+          brewingNoteSnapshot(expectedRecord)
+        );
+      }
       if (imageRecord) {
         await database.brewingNoteImages.put(imageRecord);
         await database.brewingNoteImageThumbnails.delete(note.id);
@@ -225,6 +235,11 @@ async function replaceBrewingNotesWithSplitImagesInDatabase(
 export function createDexieBrewingNotePersistence(
   database: BrewGuideDB = db
 ): BrewingNotePersistence {
+  const inventory = {
+    getBean: (id: string) => database.coffeeBeans.get(id),
+    listByBeanId: createDexieBrewingNoteRepository(database.brewingNotes)
+      .listByBeanId,
+  };
   const queueChanges = async (
     changes: BrewingNoteInventoryChanges,
     id: string
@@ -241,6 +256,7 @@ export function createDexieBrewingNotePersistence(
         .delete();
       await database.pendingOperations.add({ ...operation });
     }
+    return operations.length > 0;
   };
   return {
     saveWithInventory(note, options) {
@@ -265,7 +281,7 @@ export function createDexieBrewingNotePersistence(
           const changes = await prepareBrewingNoteInventory(
             note,
             previous,
-            id => database.coffeeBeans.get(id),
+            inventory,
             options
           );
           if (changes.unchanged) return changes;
@@ -275,7 +291,7 @@ export function createDexieBrewingNotePersistence(
           );
           if (changes.beans.length)
             await database.coffeeBeans.bulkPut(changes.beans);
-          await queueChanges(changes, note.id);
+          changes.queued = await queueChanges(changes, note.id);
           return { ...changes, note: savedNote };
         }
       );
@@ -302,7 +318,8 @@ export function createDexieBrewingNotePersistence(
           const changes = await prepareBrewingNoteInventory(
             undefined,
             previous,
-            beanId => database.coffeeBeans.get(beanId)
+            inventory,
+            options
           );
           if (changes.beans.length)
             await database.coffeeBeans.bulkPut(changes.beans);
@@ -310,15 +327,19 @@ export function createDexieBrewingNotePersistence(
           await database.brewingNoteImages.delete(id);
           await database.brewingNoteImageThumbnails.delete(id);
           if (previous) {
-            await queueChanges(changes, id);
+            changes.queued = await queueChanges(changes, id);
           }
           return changes;
         }
       );
     },
 
-    saveWithImages(note) {
-      return saveBrewingNoteWithImagesInDatabase(note, database);
+    saveWithImages(note, options) {
+      return saveBrewingNoteWithImagesInDatabase(
+        note,
+        database,
+        options?.expectedRecord
+      );
     },
 
     async deleteWithImages(id) {

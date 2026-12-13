@@ -198,6 +198,47 @@ describe.each(['dexie', 'sqlite'] as const)(
       ).toBe('80');
     });
 
+    it('rejects a stale note body before it can undo a dose edit', async () => {
+      const { brewingNotePersistence: notes, brewingNoteRepository: records } =
+        repositories;
+      const original = (await notes.saveWithInventory(note())).note!;
+      await notes.saveWithInventory(note('note', 30), {
+        expectedRecord: original,
+      });
+      await expect(
+        notes.saveWithImages(
+          { ...original, notes: 'late' },
+          { expectedRecord: original }
+        )
+      ).rejects.toThrow('记录已被其他操作更新');
+      expect((await records.get('note'))?.params?.coffee).toBe('30g');
+    });
+
+    it('merges remote edits and moves without new versions or uploads', async () => {
+      const { brewingNotePersistence: notes, coffeeBeanRepository: beans } =
+        repositories;
+      await beans.save(bean('other'));
+      const original = await notes.saveWithInventory(note());
+      await notes.saveWithInventory({ ...note('second'), beanId: 'other' });
+      const queued = await repositories.offlineQueueRepository.listOrdered();
+      const remote = { origin: 'remote' } as const;
+      const edit = { ...note('note', 20), updatedAt: 123 };
+      const changed = await notes.saveWithInventory(edit, remote);
+      expect(changed.note?.updatedAt).toBe(123);
+      expect(changed.beans[0]).toMatchObject({
+        remaining: '80',
+        timestamp: original.beans[0].timestamp,
+      });
+      await notes.saveWithInventory({ ...edit, beanId: 'other' }, remote);
+      expect((await beans.get('bean'))?.remaining).toBe('100');
+      expect((await beans.get('other'))?.remaining).toBe('65');
+      await notes.deleteWithInventory(edit.id, remote);
+      expect((await beans.get('other'))?.remaining).toBe('85');
+      expect(await repositories.offlineQueueRepository.listOrdered()).toEqual(
+        queued
+      );
+    });
+
     it('moves usage between beans and restores stock only once when deleting', async () => {
       await repositories.coffeeBeanRepository.save(bean('other'));
       const created = (

@@ -7,11 +7,13 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { CoffeeBean } from '@/types/app';
 import {
+  brewingNoteRepository,
   coffeeBeanImageRepository,
   coffeeBeanPersistence,
   coffeeBeanRepository,
 } from '@/lib/data/repositories';
 import { nanoid } from 'nanoid';
+import { applyStockCorrection, totalBrewUsage } from '@/lib/notes/inventory';
 import {
   findCoffeeBeanByDisplayName,
   findCoffeeBeanByIdentity,
@@ -99,7 +101,7 @@ export const useCoffeeBeanStore = create<CoffeeBeanStore>()(
       if (!existingBean) return null;
       const { id } = existingBean;
 
-      const updatedBean = normalizeCoffeeBean(
+      let updatedBean = normalizeCoffeeBean(
         {
           ...existingBean,
           ...updates,
@@ -110,6 +112,17 @@ export const useCoffeeBeanStore = create<CoffeeBeanStore>()(
       ) as CoffeeBean;
 
       try {
+        if (
+          existingBean.remaining !== updatedBean.remaining ||
+          existingBean.beanState !== updatedBean.beanState
+        ) {
+          const notes = await brewingNoteRepository.listByBeanId(id);
+          updatedBean = applyStockCorrection(
+            existingBean,
+            updatedBean,
+            totalBrewUsage(notes)
+          );
+        }
         const savedBean = await coffeeBeanPersistence.saveWithImages(
           updatedBean,
           { expectedRecord: existingBean }

@@ -46,6 +46,7 @@ import {
   deleteBrewingNote,
   deleteManyBrewingNotes,
   listBrewingNotes,
+  listBrewingNotesByBeanId,
   saveBrewingNote,
   upsertManyBrewingNotes,
 } from '../repositories/brewingNote';
@@ -858,22 +859,28 @@ export function createSqliteBrewingNotePersistence(
   const now = options.now ?? Date.now;
   const reportCleanupError = createCleanupReporter(options.onCleanupError);
   const coordinator = coordinatorFor(driver);
+  const inventory = (tx: SqliteExecutor) => ({
+    getBean: (id: string) => getCoffeeBean(tx, id),
+    listByBeanId: (id: string) => listBrewingNotesByBeanId(tx, id),
+  });
   const queueChanges = async (
     tx: SqliteExecutor,
     changes: BrewingNoteInventoryChanges,
     id: string
   ) => {
-    for (const operation of inventorySyncOperations(
+    const operations = inventorySyncOperations(
       changes,
       id,
       await getAppSettings(tx)
-    )) {
+    );
+    for (const operation of operations) {
       await tx.execute(
         "DELETE FROM pending_operations WHERE table_name = ? AND record_id = ? AND operation_type IN ('upsert', 'delete')",
         [operation.table, operation.recordId]
       );
       await insertOperation(tx, operation);
     }
+    return operations.length > 0;
   };
 
   function makeIdentity(existing: readonly BrewingNoteImageMetadata[]) {
@@ -900,14 +907,14 @@ export function createSqliteBrewingNotePersistence(
             const changes = await prepareBrewingNoteInventory(
               note,
               previous,
-              id => getCoffeeBean(tx, id),
+              inventory(tx),
               saveOptions
             );
             if (!changes.unchanged) {
               await prepared?.apply(tx);
               await saveBrewingNote(tx, stripBrewingNoteImages(changes.note!));
               for (const bean of changes.beans) await saveCoffeeBean(tx, bean);
-              await queueChanges(tx, changes, note.id);
+              changes.queued = await queueChanges(tx, changes, note.id);
             }
             return changes;
           });
@@ -944,13 +951,14 @@ export function createSqliteBrewingNotePersistence(
           const changes = await prepareBrewingNoteInventory(
             undefined,
             previous,
-            beanId => getCoffeeBean(tx, beanId)
+            inventory(tx),
+            deleteOptions
           );
           for (const bean of changes.beans) await saveCoffeeBean(tx, bean);
           await deleteBrewingNote(tx, id);
           await replaceBrewingNoteImageMetadata(tx, id, []);
           if (previous) {
-            await queueChanges(tx, changes, id);
+            changes.queued = await queueChanges(tx, changes, id);
           }
           return changes;
         });

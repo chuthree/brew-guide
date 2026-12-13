@@ -296,6 +296,31 @@ describe('MCP inventory lifecycle (real SQLite)', () => {
     expect(changed.bean.id).toBe('bean-a');
   });
 
+  it('preserves a stocktake across a brew refund and the next brew', async () => {
+    const first = await call('create_brew_note', {
+      requestId: requestId(),
+      note: { beanId: 'bean-a', coffeeGrams: 15 },
+    });
+    await call('adjust_bean_inventory', {
+      requestId: requestId(),
+      id: 'bean-a',
+      expectedVersion: (await currentBean()).bean.version,
+      remainingGrams: 100,
+    });
+    const deleted = await remove(first.note.id);
+    expect(deleted.preview.impact.inventoryRestoration).toMatchObject({
+      resultingRemainingGrams: 100,
+    });
+    await call('create_brew_note', {
+      requestId: requestId(),
+      note: { beanId: 'bean-a', coffeeGrams: 15 },
+    });
+    expect(await getCoffeeBean(database.driver, 'bean-a')).toMatchObject({
+      remaining: '85',
+      stockBaseGrams: 100,
+    });
+  });
+
   it('matches app clamping when deleting an increase after the added inventory was consumed', async () => {
     await saveCoffeeBean(database.driver, bean('bean-a', '50'));
     const before = await currentBean();

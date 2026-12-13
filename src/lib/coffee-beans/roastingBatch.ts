@@ -1,5 +1,6 @@
 import type { BrewingNote } from '@/lib/core/config';
 import type { CoffeeBean, RoastingInput } from '@/types/app';
+import { applyStockCorrection, totalBrewUsage } from '@/lib/notes/inventory';
 import { parseCoffeeBeanAmount } from './amount';
 import {
   formatCoffeeBeanDisplayName,
@@ -624,7 +625,16 @@ export function prepareRoastingBatch(
     },
   };
   return {
-    beans: [...changed, roasted],
+    beans: [
+      ...changed,
+      output && delta
+        ? applyStockCorrection(
+            output,
+            roasted,
+            totalBrewUsage(notes.filter(note => note.beanId === output.id))
+          )
+        : roasted,
+    ],
     note,
     imageSourceId: !previous ? single?.id : undefined,
   };
