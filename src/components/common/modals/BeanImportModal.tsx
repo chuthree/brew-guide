@@ -47,12 +47,14 @@ import {
 
 const WebBeanCamera = dynamic(() => import('./WebBeanCamera'), { ssr: false });
 
+export interface BeanImportOptions {
+  reviewBeforeSave: boolean;
+  recognitionImage?: string;
+}
+
 interface BeanImportModalProps {
   showForm: boolean;
-  onImport: (
-    jsonData: string,
-    options?: { recognitionImage?: string }
-  ) => Promise<void>;
+  onImport: (jsonData: string, options?: BeanImportOptions) => Promise<void>;
   onClose: () => void;
   /** 设置项，用于控制是否自动填充识图图片 */
   settings?: SettingsOptions;
@@ -67,11 +69,7 @@ interface ImportedBean {
 
 // 步骤类型定义
 type ImportStep =
-  | 'main'
-  | 'json-input'
-  | 'camera-preview'
-  | 'recognizing'
-  | 'multi-preview';
+  'main' | 'json-input' | 'camera-preview' | 'recognizing' | 'multi-preview';
 
 // 拍照和相册每批最多五张，并行识别。
 const MAX_IMAGES = 5;
@@ -321,14 +319,12 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     return result;
   }, []);
 
-  // 处理添加数据（通用）
   const handleImportData = useCallback(
-    async (data: unknown, options?: { recognitionImage?: string }) => {
+    async (data: unknown, options?: BeanImportOptions) => {
       try {
         const isArray = Array.isArray(data);
         const dataArray = isArray ? data : [data];
 
-        // 验证数据 - 只验证是否有咖啡豆名称
         if (
           !dataArray.every(
             item =>
@@ -346,7 +342,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
           return;
         }
 
-        // 处理数据
         const normalizedData = normalizeCoffeeBeanPayloadForFieldConfig(
           dataArray,
           fieldSettings
@@ -400,7 +395,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     }
   }, [handleImportData, openJsonInput]);
 
-  // 识别单张图片的核心函数
   const recognizeSingleImage = useCallback(
     (file: File) =>
       recognizeBeanImage(
@@ -437,6 +431,7 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
 
         if (prepared.needsImageSelection) showUnmatchedRecognitionImageNotice();
         await handleImportData(prepared.data, {
+          reviewBeforeSave: isSingleBean,
           recognitionImage: isSingleBean
             ? (sourceImage ?? undefined)
             : undefined,
@@ -454,7 +449,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     [handleImportData, recognizeSingleImage, autoFillRecognitionImage]
   );
 
-  // 处理图片文件识别（支持单张和多张）
   const processImageFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
@@ -474,7 +468,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
       }
       if (!validFiles.length) return;
 
-      // 如果选择超过限制，提示
       if (files.length > MAX_IMAGES) {
         showToast({
           type: 'info',
@@ -482,11 +475,9 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
         });
       }
 
-      // 单张图片：使用原有的单图流程
       if (validFiles.length === 1) {
         await handleRecognizeImageFile(validFiles[0]);
       } else {
-        // 多张图片：进入预览模式
         setSelectedImages(validFiles.map(createPendingImage));
         setCurrentStep('multi-preview');
       }
@@ -494,7 +485,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     [handleRecognizeImageFile]
   );
 
-  // 处理图片上传识别（支持单张和多张）
   const handleImageUpload = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
       const files = event.target.files;
@@ -510,7 +500,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     [processImageFiles]
   );
 
-  // 删除预览中的图片
   const handleRemoveImage = useCallback(
     (previewUrl: string) => {
       URL.revokeObjectURL(previewUrl);
@@ -525,7 +514,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     [currentStep, selectedImages]
   );
 
-  // 并行识别同一批图片
   const handleMultiRecognition = useCallback(async () => {
     if (selectedImages.length === 0) return;
 
@@ -547,12 +535,10 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
       };
       updateStatus('processing');
       try {
-        // 并行执行识别和图片压缩
         const [data, imageBase64] = await Promise.all([
           recognizeSingleImage(img.file),
           compressImageToBase64(img.file),
         ]);
-        // A source-preparation failure belongs to this item, before success or save.
         const prepared = prepareRecognizedBeanImages(data, {
           autoFillRecognitionImage,
           recognitionImage: imageBase64,
@@ -567,7 +553,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     await Promise.all(selectedImages.map(processImage));
     setIsMultiRecognizing(false);
 
-    // 统计结果
     const failedCount = selectedImages.length - successResults.length;
 
     if (successResults.length === 0) {
@@ -589,21 +574,19 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
       return;
     }
 
-    // 清理
     selectedImages.forEach(img => URL.revokeObjectURL(img.previewUrl));
     setSelectedImages([]);
     setCurrentStep('main');
 
-    // 导入数据
     if (needsImageSelection) showUnmatchedRecognitionImageNotice();
     await handleImportData(allBeanData, {
+      reviewBeforeSave: selectedImages.length === 1 && allBeanData.length === 1,
       recognitionImage:
         allBeanData.length === 1 && successResults.length === 1
           ? (successResults[0].imageBase64 ?? undefined)
           : undefined,
     });
 
-    // 提示结果
     if (failedCount > 0) {
       showToast({
         type: 'info',
@@ -619,7 +602,6 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     autoFillRecognitionImage,
   ]);
 
-  // 触发图片选择
   const handleUploadImageClick = useCallback(async () => {
     if (!shouldUseNativeGalleryPicker()) {
       fileInputRef.current?.click();

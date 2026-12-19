@@ -1,5 +1,6 @@
 'use client';
 
+import type { BeanRecognition, CoffeeBeanFormInput } from '../Form/types';
 import { CoffeeBean } from '@/types/app';
 import { BrewingNote } from '@/lib/core/config';
 import { ROAST_LEVELS } from '@/lib/utils/roastProfileUtils';
@@ -16,7 +17,8 @@ export const BEAN_TYPES = [
 export interface BeanDetailModalProps {
   isOpen: boolean;
   isCovered?: boolean;
-  bean: CoffeeBean | null;
+  bean: CoffeeBeanFormInput | null;
+  recognition?: BeanRecognition;
   onClose: () => void;
   onCreateNoteFromBean?: (bean: CoffeeBean) => void;
   onOpenRelatedBean?: (bean: CoffeeBean) => void;

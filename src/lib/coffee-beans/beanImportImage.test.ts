@@ -135,7 +135,7 @@ describe('recognition image association before first persistence', () => {
     }
   );
 
-  it('adds the enabled source before normalization and the first save input', () => {
+  it('keeps the enabled source through normalization for the add form', () => {
     const prepared = prepareRecognizedBeanImages(
       { name: 'Synthetic bean' },
       {
@@ -144,8 +144,6 @@ describe('recognition image association before first persistence', () => {
       }
     );
     expect(prepared.needsImageSelection).toBe(false);
-    // These are the normalizers used between the recognition callback and
-    // page.handleImportBean's first addBeanWithInitialCapacityAdjustmentRecord.
     const recognized = normalizeRecognizedBeanPayload(
       prepared.data
     ) as CoffeeBean;

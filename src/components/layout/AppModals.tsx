@@ -43,7 +43,13 @@ import type { SettingsSearchTarget } from '@/components/settings/settingsSearch'
 import { modalHistory } from '@/lib/hooks/useModalHistory';
 import CoffeeBeanFormModal from '@/components/coffee-bean/Form/Modal';
 import BeanDetailModal from '@/components/coffee-bean/Detail/BeanDetailModal';
-import ImportModal from '@/components/common/modals/BeanImportModal';
+import ImportModal, {
+  type BeanImportOptions,
+} from '@/components/common/modals/BeanImportModal';
+import type {
+  BeanRecognition,
+  CoffeeBeanFormInput,
+} from '@/components/coffee-bean/Form/types';
 import BrewingNoteEditModal from '@/components/notes/Form/BrewingNoteEditModal';
 import NoteDetailModal from '@/components/notes/Detail/NoteDetailModal';
 import CustomEquipmentFormModal from '@/components/equipment/forms/CustomEquipmentFormModal';
@@ -114,14 +120,12 @@ export interface AppModalsProps {
   // 咖啡豆表单
   showBeanForm: boolean;
   setShowBeanForm: (show: boolean) => void;
-  editingBean: ExtendedCoffeeBean | null;
-  setEditingBean: (bean: ExtendedCoffeeBean | null) => void;
+  editingBean: CoffeeBeanFormInput | null;
+  setEditingBean: (bean: CoffeeBeanFormInput | null) => void;
   editingBeanState: 'green' | 'roasted';
   setEditingBeanState: (state: 'green' | 'roasted') => void;
-  recognitionImage: string | null;
-  setRecognitionImage: (image: string | null) => void;
-  recognitionImageBeanId: string | null;
-  setRecognitionImageBeanId: (id: string | null) => void;
+  recognition: BeanRecognition | null;
+  clearRecognition: () => void;
   handleSaveBean: (
     bean: Omit<ExtendedCoffeeBean, 'id' | 'timestamp'>
   ) => Promise<boolean>;
@@ -135,7 +139,7 @@ export interface AppModalsProps {
   isLargeScreen: boolean;
   beanDetailOpen: boolean;
   setBeanDetailOpen: (open: boolean) => void;
-  beanDetailData: ExtendedCoffeeBean | null;
+  beanDetailData: CoffeeBeanFormInput | null;
   beanDetailAddMode: boolean;
   setBeanDetailAddMode: (mode: boolean) => void;
   beanDetailEditMode: boolean;
@@ -155,7 +159,7 @@ export interface AppModalsProps {
   setShowImportBeanForm: (show: boolean) => void;
   handleImportBean: (
     jsonData: string,
-    options?: { recognitionImage?: string }
+    options?: BeanImportOptions
   ) => Promise<void>;
 
   // 笔记编辑
@@ -302,10 +306,8 @@ const AppModals: React.FC<AppModalsProps> = ({
   setEditingBean,
   editingBeanState,
   setEditingBeanState,
-  recognitionImage,
-  setRecognitionImage,
-  recognitionImageBeanId,
-  setRecognitionImageBeanId,
+  recognition,
+  clearRecognition,
   handleSaveBean,
   handleSaveNewBeanDetail,
   handleBeanListChange,
@@ -795,14 +797,11 @@ const AppModals: React.FC<AppModalsProps> = ({
           setShowBeanForm(false);
           setEditingBean(null);
           setEditingBeanState('roasted');
-          setRecognitionImage(null);
-          setRecognitionImageBeanId(null);
+          clearRecognition();
         }}
         initialBeanState={editingBeanState}
         recognitionImage={
-          recognitionImageBeanId && editingBean?.id === recognitionImageBeanId
-            ? recognitionImage
-            : null
+          recognition?.bean === editingBean ? recognition.image : null
         }
       />
 
@@ -812,6 +811,9 @@ const AppModals: React.FC<AppModalsProps> = ({
           isOpen={beanDetailOpen}
           isCovered={brewingNoteEditOpen}
           bean={beanDetailData}
+          recognition={
+            recognition?.bean === beanDetailData ? recognition : undefined
+          }
           onClose={() => {
             setBeanDetailOpen(false);
             setBeanDetailAddMode(false);

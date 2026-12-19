@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import type { BeanFormActions } from '../../Form/hooks/useBeanFormActions';
 import { CoffeeBean } from '@/types/app';
 import ActionMenu, {
   type ActionMenuItem,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/coffee-beans/capacityAdjustment';
 
 interface HeaderBarProps {
+  actions: BeanFormActions;
   roasterSettings: RoasterSettings;
   isAddMode: boolean;
   isEditMode: boolean;
@@ -62,6 +64,7 @@ interface HeaderBarProps {
 }
 
 const HeaderBar: React.FC<HeaderBarProps> = ({
+  actions,
   roasterSettings,
   isAddMode,
   isEditMode,
@@ -89,7 +92,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
   onSaveComplete,
   onShowDeleteConfirm,
 }) => {
-  const [isSaving, setIsSaving] = React.useState(false);
+  const { busy } = actions;
   const hasValidBeanType =
     tempBean.beanType === undefined ||
     tempBean.beanType === 'filter' ||
@@ -170,9 +173,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
   const displayName = bean ? formatBeanDisplayName(bean, roasterSettings) : '';
 
   const handleSave = async () => {
-    if (!canSave || isSaving) return;
-
-    setIsSaving(true);
+    if (!canSave) return;
 
     try {
       // 保存自定义的预设值
@@ -233,8 +234,6 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
       }
     } catch (error) {
       showErrorReport({ title: '保存咖啡豆失败', source: 'beans:save', error });
-    } finally {
-      setIsSaving(false);
     }
   };
 
@@ -276,15 +275,15 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
         {isAddMode && (
           <button
             type="button"
-            onClick={() => void handleSave()}
-            disabled={!canSave || isSaving}
+            onClick={() => void actions.save(handleSave)}
+            disabled={!canSave || !!busy}
             className={`px-3 py-1 text-xs font-medium transition-colors ${
-              canSave && !isSaving
+              canSave && !busy
                 ? 'text-neutral-800 dark:text-neutral-100'
                 : 'cursor-not-allowed text-neutral-300 dark:text-neutral-600'
             }`}
           >
-            {isSaving ? `${saveButtonLabel}中` : saveButtonLabel}
+            {busy === 'save' ? `${saveButtonLabel}中` : saveButtonLabel}
           </button>
         )}
 

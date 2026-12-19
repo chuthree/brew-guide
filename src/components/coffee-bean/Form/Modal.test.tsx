@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import CoffeeBeanFormModal from './Modal';
+import * as imageCapture from '@/lib/utils/imageCapture';
+import * as imageProcessing from '@/lib/images/imageProcessing';
+import * as settingsStore from '@/lib/stores/settingsStore';
 import type { CoffeeBean } from '@/types/app';
 
 const imageStore = vi.hoisted(() => ({
@@ -82,4 +85,87 @@ it('keeps typed fields when the original bean photo finishes loading', async () 
     act(() => root.unmount());
     vi.unstubAllGlobals();
   }
+});
+
+const front = 'data:image/png;base64,AAAA';
+const back = 'data:image/png;base64,BBBB';
+
+async function renderRecognizedBean() {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  onTestFinished(() => {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  const button = (title: string) =>
+    host.querySelector<HTMLButtonElement>(`button[title="${title}"]`)!;
+  const onSave = vi.fn().mockResolvedValue(false);
+  await act(async () =>
+    root.render(
+      <CoffeeBeanFormModal
+        showForm
+        initialBean={{ name: 'Ethiopia' }}
+        recognitionImage={front}
+        onSave={onSave}
+        onClose={vi.fn()}
+      />
+    )
+  );
+  return { button, onSave };
+}
+
+it('waits for the back photo, saves once and allows retry after failure', async () => {
+  const reading = Promise.withResolvers<File>();
+  vi.spyOn(imageCapture, 'captureImage').mockReturnValueOnce(reading.promise);
+  const processing = Promise.withResolvers<string>();
+  vi.spyOn(imageProcessing, 'processImageFile').mockReturnValueOnce(
+    processing.promise
+  );
+  const { button, onSave } = await renderRecognizedBean();
+  expect(button('添加背面图片')).toBeNull();
+  await act(async () => button('使用识别图片作为正面').click());
+  await act(async () => button('添加背面图片').click());
+  const save = button('快速保存');
+  await act(async () => save.click());
+  expect(onSave).not.toHaveBeenCalled();
+  await act(async () => reading.resolve(new File(['back'], 'back.jpg')));
+  expect(save.disabled).toBe(true);
+  await act(async () => processing.resolve(back));
+
+  const saving = Promise.withResolvers<boolean>();
+  onSave.mockReturnValueOnce(saving.promise);
+  await act(async () => {
+    save.click();
+    save.click();
+  });
+  expect(save.disabled).toBe(true);
+  expect(onSave).toHaveBeenCalledOnce();
+  const submitted = onSave.mock.calls[0][0];
+  expect(submitted).toMatchObject({ image: front, backImage: back });
+  expect(submitted).not.toHaveProperty('id');
+  expect(submitted).not.toHaveProperty('timestamp');
+
+  await act(async () => saving.resolve(false));
+  await act(async () => save.click());
+  expect(onSave).toHaveBeenNthCalledWith(2, submitted);
+});
+
+it('allows a back photo without saving the roaster logo as the front', async () => {
+  vi.spyOn(imageCapture, 'captureImage')
+    .mockRejectedValueOnce(new Error('用户取消了图片选择'))
+    .mockResolvedValueOnce(new File(['back'], 'back.jpg'));
+  vi.spyOn(settingsStore, 'useRoasterLogo').mockReturnValue(
+    'data:image/png;base64,CCCC'
+  );
+  vi.spyOn(imageProcessing, 'processImageFile').mockResolvedValueOnce(back);
+  const { button, onSave } = await renderRecognizedBean();
+  await act(async () => button('添加背面图片').click());
+  expect(button('快速保存').disabled).toBe(false);
+  await act(async () => button('添加背面图片').click());
+  await act(async () => button('快速保存').click());
+  const submitted = onSave.mock.calls[0][0];
+  expect(submitted.image).toBeUndefined();
+  expect(submitted.backImage).toBe(back);
 });

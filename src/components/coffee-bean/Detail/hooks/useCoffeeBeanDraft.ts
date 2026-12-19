@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { BeanRecognition, CoffeeBeanFormInput } from '../../Form/types';
 import type { CoffeeBean } from '@/types/app';
 import type { RoasterSettings } from '@/lib/utils/beanVarietyUtils';
 import { prepareCoffeeBeanRoasterFieldsForFormDraft } from '@/lib/utils/coffeeBeanUtils';
@@ -23,10 +24,11 @@ import {
 
 interface UseCoffeeBeanDraftOptions {
   isAddMode: boolean;
+  recognition?: BeanRecognition;
   isEditMode: boolean;
   isFormMode: boolean;
   isOpen: boolean;
-  propBean: CoffeeBean | null;
+  propBean: CoffeeBeanFormInput | null;
   persistedBean: CoffeeBean | null;
   initialBeanState: 'green' | 'roasted';
   roasterFieldEnabled?: boolean;
@@ -47,6 +49,7 @@ const createBlendComponent = () => ({
 
 export const useCoffeeBeanDraft = ({
   isAddMode,
+  recognition,
   isEditMode,
   isFormMode,
   isOpen,
@@ -61,6 +64,7 @@ export const useCoffeeBeanDraft = ({
   const [baseline, setBaseline] = useState<{
     target: typeof target;
     isEditMode: boolean;
+    recognition?: BeanRecognition;
     original: CoffeeBean | null;
     draft: Partial<CoffeeBean>;
     roasterSettings: RoasterSettings;
@@ -108,7 +112,8 @@ export const useCoffeeBeanDraft = ({
     setBaseline({
       target,
       isEditMode,
-      original: sourceBean,
+      recognition,
+      original: isEditMode ? persistedBean : null,
       draft,
       roasterSettings: { roasterFieldEnabled, roasterSeparator },
     });
@@ -123,12 +128,14 @@ export const useCoffeeBeanDraft = ({
     if (baseline) shouldAutoPersistDraftRef.current = true;
   }, [baseline]);
 
+  // 再次打开导入抽屉时，当前表单仍沿用打开时的识别图片和草稿规则。
+  const canSaveDraft = isAddMode && !baseline?.recognition;
   const hasAddDraftContent = useMemo(
     () =>
-      isAddMode &&
+      canSaveDraft &&
       !!baseline &&
       hasCoffeeBeanFormDraftContent(tempBean, baseline.draft),
-    [baseline, isAddMode, tempBean]
+    [baseline, canSaveDraft, tempBean]
   );
 
   useEffect(() => {
@@ -138,7 +145,7 @@ export const useCoffeeBeanDraft = ({
 
   const persistAddDraftSnapshot = useCallback(() => {
     if (
-      !isAddMode ||
+      !canSaveDraft ||
       !shouldAutoPersistDraftRef.current ||
       !latestHasDraftContentRef.current
     ) {
@@ -150,10 +157,10 @@ export const useCoffeeBeanDraft = ({
       bean: normalizeCoffeeBeanFormDraft(latestTempBeanRef.current),
       updatedAt: Date.now(),
     });
-  }, [isAddMode]);
+  }, [canSaveDraft]);
 
   useEffect(() => {
-    if (!isOpen || !isAddMode) return;
+    if (!isOpen || !canSaveDraft) return;
 
     const handlePageHide = () => persistAddDraftSnapshot();
     const handleVisibilityChange = () => {
@@ -185,7 +192,7 @@ export const useCoffeeBeanDraft = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       removeAppStateListener?.();
     };
-  }, [isAddMode, isOpen, persistAddDraftSnapshot]);
+  }, [canSaveDraft, isOpen, persistAddDraftSnapshot]);
 
   const disableAutoPersist = useCallback(() => {
     shouldAutoPersistDraftRef.current = false;
@@ -207,6 +214,9 @@ export const useCoffeeBeanDraft = ({
   }, []);
 
   return {
+    formSession: baseline?.draft,
+    recognitionImage: baseline?.recognition?.image,
+    canSaveDraft,
     originalBean: baseline?.original,
     draftRoasterSettings: baseline?.roasterSettings,
     tempBean,

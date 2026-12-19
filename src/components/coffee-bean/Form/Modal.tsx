@@ -2,15 +2,17 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { ExtendedCoffeeBean } from './types';
+import type { CoffeeBeanFormInput, ExtendedCoffeeBean } from './types';
 import CoffeeBeanForm, { type CoffeeBeanFormHandle } from './index';
 import { useThemeColor } from '@/lib/hooks/useThemeColor';
 import { useMultiStepModalHistory } from '@/lib/hooks/useModalHistory';
 
 interface CoffeeBeanFormModalProps {
   showForm: boolean;
-  initialBean?: ExtendedCoffeeBean | null;
-  onSave: (bean: Omit<ExtendedCoffeeBean, 'id' | 'timestamp'>) => Promise<boolean>;
+  initialBean?: CoffeeBeanFormInput | null;
+  onSave: (
+    bean: Omit<ExtendedCoffeeBean, 'id' | 'timestamp'>
+  ) => Promise<boolean>;
   onClose: () => void;
   initialBeanState?: 'green' | 'roasted';
   /** 当前是否处于“生豆转熟豆”烘焙流程（来源生豆ID） */
@@ -136,6 +138,7 @@ const CoffeeBeanFormModal: React.FC<CoffeeBeanFormModalProps> = ({
       {/* 抽屉内容 */}
       <div
         ref={modalRef}
+        inert={!showForm}
         className={`fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85vh] max-w-md flex-col overflow-hidden rounded-t-2xl bg-neutral-50 shadow-xl transition-transform duration-400 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-neutral-900 ${isVisible ? 'translate-y-0' : 'translate-y-full'}`}
       >
         <div className="modal-form-container flex min-h-0 flex-1 flex-col px-6">

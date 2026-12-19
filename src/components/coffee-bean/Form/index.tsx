@@ -17,7 +17,13 @@ import {
   loadCoffeeBeanFormDraftSession,
   saveCoffeeBeanFormDraftSession,
 } from '../Detail/coffeeBeanFormDraft';
-import { ExtendedCoffeeBean, BlendComponent, Step, StepConfig } from './types';
+import type {
+  CoffeeBeanFormInput,
+  ExtendedCoffeeBean,
+  BlendComponent,
+  Step,
+  StepConfig,
+} from './types';
 import BasicInfo from './components/BasicInfo';
 import DetailInfo from './components/DetailInfo';
 import FlavorInfo from './components/FlavorInfo';
@@ -34,11 +40,8 @@ import {
   type BlendPresetKey,
 } from './constants';
 import { defaultSettings } from '@/components/settings/Settings';
-import {
-  ImageProcessingError,
-  BEAN_IMAGE_COMPRESSION_OPTIONS,
-  processImageFile,
-} from '@/lib/images/imageProcessing';
+import { BEAN_IMAGE_COMPRESSION_OPTIONS } from '@/lib/images/imageProcessing';
+import { useBeanFormActions } from './hooks/useBeanFormActions';
 import {
   getDefaultFlavorPeriodByRoastLevelSync,
   normalizeFlavorPeriodDay,
@@ -68,7 +71,7 @@ interface CoffeeBeanFormProps {
     bean: Omit<ExtendedCoffeeBean, 'id' | 'timestamp'>
   ) => Promise<boolean>;
   onClose: () => void;
-  initialBean?: ExtendedCoffeeBean;
+  initialBean?: CoffeeBeanFormInput;
   /** 步骤变化回调，用于同步历史栈 */
   onStepChange?: (step: number) => void;
   /** 初始豆子状态（生豆/熟豆），用于新建时自动设置 */
@@ -152,7 +155,7 @@ const createInitialBeanDraft = ({
   roastingSourceBeanId,
   roasterFieldEnabled,
 }: {
-  initialBean?: ExtendedCoffeeBean;
+  initialBean?: CoffeeBeanFormInput;
   initialBeanState?: 'green' | 'roasted';
   roastingSourceBeanId?: string | null;
   roasterFieldEnabled: boolean;
@@ -285,10 +288,14 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
         );
       }
 
-      // Recognition applies the image setting before the first save. Keep that
-      // decision here; recognitionImage remains available for manual selection.
       return draft;
     });
+
+    const actions = useBeanFormActions(
+      initialBean,
+      BEAN_IMAGE_COMPRESSION_OPTIONS,
+      patch => setBean(prev => ({ ...prev, ...patch }))
+    );
 
     const hasDraftContent =
       canSaveDraft &&
@@ -361,17 +368,11 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
     const allBeans = useCoffeeBeanStore(state => state.beans);
 
     const roasterSuggestions = React.useMemo(() => {
-      return getCoffeeBeanRoasterSuggestions(
-        allBeans,
-        roasterFieldEnabled
-      );
+      return getCoffeeBeanRoasterSuggestions(allBeans, roasterFieldEnabled);
     }, [allBeans, roasterFieldEnabled]);
     const blendComponentSuggestions = useBlendComponentSuggestions();
 
     const roasterLogoName = React.useMemo(() => {
-      // 根据是否启用独立烘焙商字段决定如何获取烘焙商名称
-      // 启用独立输入时：只从 roaster 字段获取
-      // 关闭独立输入时：从名称中提取
       return getBeanRoasterName(bean) || null;
     }, [bean.name, bean.roaster]);
 
@@ -463,7 +464,7 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
         // 通知父组件步骤变化，让它推入新历史
         onStepChange?.(nextStep);
       } else {
-        handleSubmit();
+        void actions.save(handleSubmit);
       }
     };
 
@@ -806,38 +807,6 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
       });
     };
 
-    // 处理图片上传
-    const handleImageUpload = async (file: File) => {
-      try {
-        const image = await processImageFile(file, {
-          compression: BEAN_IMAGE_COMPRESSION_OPTIONS,
-        });
-        setBean(prev => ({ ...prev, image }));
-      } catch (error) {
-        alert(
-          error instanceof ImageProcessingError
-            ? error.message
-            : '图片处理失败，请更换图片后重试'
-        );
-      }
-    };
-
-    // 处理背面图片上传
-    const handleBackImageUpload = async (file: File) => {
-      try {
-        const backImage = await processImageFile(file, {
-          compression: BEAN_IMAGE_COMPRESSION_OPTIONS,
-        });
-        setBean(prev => ({ ...prev, backImage }));
-      } catch (error) {
-        alert(
-          error instanceof ImageProcessingError
-            ? error.message
-            : '背面图片处理失败，请更换图片后重试'
-        );
-      }
-    };
-
     // 渲染进度条
     const renderProgressBar = () => {
       const currentIndex = getCurrentStepIndex();
@@ -865,8 +834,7 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
                 backImage: bean.backImage ?? storedBackImage,
               }}
               onBeanChange={handleInputChange}
-              onImageUpload={handleImageUpload}
-              onBackImageUpload={handleBackImageUpload}
+              actions={actions}
               editingRemaining={editingRemaining}
               validateRemaining={validateRemaining}
               handleCapacityBlur={handleCapacityBlur}
@@ -915,9 +883,9 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
 
     const renderNextButton = () => {
       const isLastStep = getCurrentStepIndex() === steps.length - 1;
-      const canComplete = isBeanReadyToSave(bean);
+      const canComplete = !actions.busy && isBeanReadyToSave(bean);
       const showSaveButton = !isLastStep;
-      const nextButtonDisabled = isLastStep && !canComplete;
+      const nextButtonDisabled = !!actions.busy || (isLastStep && !canComplete);
 
       const springTransition = { stiffness: 500, damping: 25 };
       const buttonBaseClass =
@@ -931,7 +899,7 @@ const CoffeeBeanForm = forwardRef<CoffeeBeanFormHandle, CoffeeBeanFormProps>(
                 <motion.button
                   key="save-button"
                   type="button"
-                  onClick={handleSubmit}
+                  onClick={() => void actions.save(handleSubmit)}
                   disabled={!canComplete}
                   className={`${buttonBaseClass} flex shrink-0 items-center gap-2 px-4 py-3`}
                   title="快速保存"

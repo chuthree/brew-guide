@@ -1,16 +1,20 @@
-// 类型定义已统一到 @/types/app，从那里导入
 import type { CoffeeBean, BlendComponent } from '@/types/app';
 
-// 重新导出类型
 export type { CoffeeBean, BlendComponent };
 
-// ExtendedCoffeeBean 已移除，直接使用 CoffeeBean
 export type ExtendedCoffeeBean = CoffeeBean;
 
-// 定义步骤类型
+export type CoffeeBeanFormInput =
+  | CoffeeBean
+  | (Omit<CoffeeBean, 'id' | 'timestamp'> & { id?: never; timestamp?: never });
+
+export interface BeanRecognition {
+  bean: CoffeeBeanFormInput;
+  image?: string;
+}
+
 export type Step = 'basic' | 'detail' | 'flavor';
 
-// 步骤配置接口
 export interface StepConfig {
   id: Step;
   label: string;

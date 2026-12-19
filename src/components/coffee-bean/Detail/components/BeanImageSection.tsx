@@ -4,14 +4,8 @@ import React, { useState, useMemo } from 'react';
 import Image from 'next/image';
 import { CoffeeBean } from '@/types/app';
 import { Camera, Image as ImageIcon } from 'lucide-react';
-import {
-  captureImage,
-  isImageSelectionCancelled,
-} from '@/lib/utils/imageCapture';
-import {
-  COFFEE_BEAN_IMAGE_COMPRESSION_OPTIONS,
-  processImageFile,
-} from '@/lib/images/imageProcessing';
+import RecognitionImageButton from '../../Form/components/RecognitionImageButton';
+import type { BeanFormActions } from '../../Form/hooks/useBeanFormActions';
 import {
   getBeanDisplayInitial,
   getRoasterName,
@@ -39,7 +33,8 @@ interface BeanImageSectionProps {
   isAddMode: boolean;
   roasterLogo: string | null;
   setTempBean: React.Dispatch<React.SetStateAction<Partial<CoffeeBean>>>;
-  handleUpdateField: (updates: Partial<CoffeeBean>) => Promise<void>;
+  actions: BeanFormActions;
+  recognitionImage?: string | null;
   onImageClick: (
     imageUrl: string,
     backImageUrl?: string,
@@ -141,7 +136,8 @@ const BeanImageSection: React.FC<BeanImageSectionProps> = ({
   isAddMode,
   roasterLogo,
   setTempBean,
-  handleUpdateField,
+  actions,
+  recognitionImage,
   onImageClick,
 }) => {
   // 获取烘焙商字段设置
@@ -260,38 +256,16 @@ const BeanImageSection: React.FC<BeanImageSectionProps> = ({
     onImageClick(roasterLogo, backImage, sourceElement);
   };
 
-  // 处理图片选择
-  const handleImageSelect = async (
-    source: 'camera' | 'gallery',
-    imageType: 'front' | 'back' = 'front'
-  ) => {
-    try {
-      const file = await captureImage(source);
-      const image = await processImageFile(file, {
-        compression: COFFEE_BEAN_IMAGE_COMPRESSION_OPTIONS,
-      });
-
-      const fieldName = imageType === 'back' ? 'backImage' : 'image';
-      if (isAddMode) {
-        setTempBean(prev => ({ ...prev, [fieldName]: image }));
-      } else if (bean) {
-        handleUpdateField({ [fieldName]: image });
-      }
-    } catch (error) {
-      if (!isImageSelectionCancelled(error)) {
-        alert(error instanceof Error ? error.message : '图片选择失败，请重试');
-      }
-    }
-  };
-
-  // 不显示图片区域的条件
   if (!isAddMode && !viewBean?.image && !viewBean?.backImage && !roasterLogo) {
     return null;
   }
 
   return (
     <div className="mb-4">
-      <div className="flex cursor-pointer items-end justify-center gap-3 bg-neutral-200/30 px-6 py-3 dark:bg-neutral-800/40">
+      <fieldset
+        disabled={!!actions.busy}
+        className="flex min-w-0 cursor-pointer items-end justify-center gap-3 bg-neutral-200/30 px-6 py-3 dark:bg-neutral-800/40"
+      >
         {isAddMode ? (
           <AddModeImages
             tempBean={formBean}
@@ -299,7 +273,7 @@ const BeanImageSection: React.FC<BeanImageSectionProps> = ({
             hasImageError={hasImageError}
             markImageError={markImageError}
             setTempBean={setTempBean}
-            handleImageSelect={handleImageSelect}
+            handleImageSelect={actions.selectImage}
             onImageClick={onImageClick}
             roasterSettings={roasterSettings}
           />
@@ -314,12 +288,17 @@ const BeanImageSection: React.FC<BeanImageSectionProps> = ({
             roasterSettings={roasterSettings}
           />
         )}
-      </div>
+        {isAddMode && recognitionImage && !formBean.image && (
+          <RecognitionImageButton
+            recognitionImage={recognitionImage}
+            onSelect={image => setTempBean(prev => ({ ...prev, image }))}
+          />
+        )}
+      </fieldset>
     </div>
   );
 };
 
-// 添加模式的图片组件
 const AddModeImages: React.FC<{
   tempBean: Partial<CoffeeBean>;
   roasterLogo: string | null;
@@ -358,35 +337,21 @@ const AddModeImages: React.FC<{
   const displayRoasterLogo =
     roasterLogo && !hasImageError(roasterLogo) ? roasterLogo : undefined;
 
-  if (!tempFrontImage && !tempBackImage && !displayRoasterLogo) {
-    return (
-      <>
-        <div className="relative h-20 shrink-0 overflow-hidden bg-neutral-200/50 dark:bg-neutral-800">
-          <button
-            type="button"
-            onClick={() => handleImageSelect('camera', 'front')}
-            className="flex h-full w-20 items-center justify-center transition-colors hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80"
-            title="拍照"
-          >
-            <Camera className="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
-          </button>
-        </div>
-        <div className="relative h-32 overflow-hidden bg-neutral-200/50 dark:bg-neutral-800">
-          <button
-            type="button"
-            onClick={() => handleImageSelect('gallery', 'front')}
-            className="flex h-full w-32 items-center justify-center transition-colors hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80"
-            title="从相册选择"
-          >
-            <ImageIcon className="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-          </button>
-        </div>
-      </>
-    );
-  }
+  const displayFront = tempFrontImage || displayRoasterLogo;
+  const showCamera = !displayFront && !tempBackImage;
 
   return (
     <>
+      {showCamera && (
+        <button
+          type="button"
+          onClick={() => handleImageSelect('camera', 'front')}
+          className="flex h-20 w-20 min-w-0 items-center justify-center bg-neutral-200/50 transition-colors hover:bg-neutral-200/80 dark:bg-neutral-800 dark:hover:bg-neutral-700/80"
+          title="拍照"
+        >
+          <Camera className="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
+        </button>
+      )}
       {tempFrontImage ? (
         <div className="relative h-32 overflow-hidden bg-neutral-100 dark:bg-neutral-800">
           <Image
@@ -435,16 +400,14 @@ const AddModeImages: React.FC<{
           </div>
         </button>
       ) : (
-        <div className="relative h-32 overflow-hidden bg-neutral-200/50 dark:bg-neutral-800">
-          <button
-            type="button"
-            onClick={() => handleImageSelect('gallery', 'front')}
-            className="flex h-full w-32 items-center justify-center transition-colors hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80"
-            title="添加正面图片"
-          >
-            <ImageIcon className="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => handleImageSelect('gallery', 'front')}
+          className="flex h-32 w-32 min-w-0 items-center justify-center bg-neutral-200/50 transition-colors hover:bg-neutral-200/80 dark:bg-neutral-800 dark:hover:bg-neutral-700/80"
+          title={showCamera ? '从相册选择' : '添加正面图片'}
+        >
+          <ImageIcon className="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
+        </button>
       )}
       {tempBackImage ? (
         <div className="relative h-20 shrink-0 self-end overflow-hidden bg-neutral-100 dark:bg-neutral-800">
@@ -458,11 +421,7 @@ const AddModeImages: React.FC<{
             loading="eager"
             onError={() => markImageError(tempBackImage)}
             onClick={e =>
-              onImageClick(
-                tempBackImage,
-                tempFrontImage || displayRoasterLogo,
-                e.currentTarget
-              )
+              onImageClick(tempBackImage, displayFront, e.currentTarget)
             }
           />
           <button
@@ -476,23 +435,20 @@ const AddModeImages: React.FC<{
             <span className="text-xs">×</span>
           </button>
         </div>
-      ) : (
-        <div className="relative h-20 w-20 shrink-0 self-end overflow-hidden bg-neutral-200/50 dark:bg-neutral-800">
-          <button
-            type="button"
-            onClick={() => handleImageSelect('gallery', 'back')}
-            className="flex h-full w-full items-center justify-center transition-colors hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80"
-            title="添加背面图片"
-          >
-            <ImageIcon className="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
-          </button>
-        </div>
-      )}
+      ) : displayFront ? (
+        <button
+          type="button"
+          onClick={() => handleImageSelect('gallery', 'back')}
+          className="flex h-20 w-20 shrink-0 items-center justify-center bg-neutral-200/50 transition-colors hover:bg-neutral-200/80 dark:bg-neutral-800 dark:hover:bg-neutral-700/80"
+          title="添加背面图片"
+        >
+          <ImageIcon className="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
+        </button>
+      ) : null}
     </>
   );
 };
 
-// 查看模式的图片组件
 const ViewModeImages: React.FC<{
   bean: CoffeeBean | null;
   roasterLogo: string | null;
@@ -519,42 +475,46 @@ const ViewModeImages: React.FC<{
     frontImage ||
     (roasterLogo && !hasImageError(roasterLogo) ? roasterLogo : undefined);
 
-  if (!displayImage) return null;
+  const backSize = displayImage ? 80 : 192;
 
   return (
     <>
-      <div className="relative h-32 overflow-hidden bg-neutral-100 dark:bg-neutral-800">
-        <Image
-          src={displayImage}
-          alt={
-            frontImage
-              ? bean?.name || '咖啡豆正面'
-              : getRoasterAltText(bean, roasterSettings)
-          }
-          height={192}
-          width={192}
-          className="h-full w-auto object-cover"
-          sizes="192px"
-          loading="eager"
-          onError={() => markImageError(displayImage)}
-          onClick={e => {
-            if (frontImage) {
-              onStoredImageClick('front', e.currentTarget);
-            } else {
-              onRoasterLogoClick(e.currentTarget);
+      {displayImage && (
+        <div className="relative h-32 overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+          <Image
+            src={displayImage}
+            alt={
+              frontImage
+                ? bean?.name || '咖啡豆正面'
+                : getRoasterAltText(bean, roasterSettings)
             }
-          }}
-        />
-      </div>
+            height={192}
+            width={192}
+            className="h-full w-auto object-cover"
+            sizes="192px"
+            loading="eager"
+            onError={() => markImageError(displayImage)}
+            onClick={e => {
+              if (frontImage) {
+                onStoredImageClick('front', e.currentTarget);
+              } else {
+                onRoasterLogoClick(e.currentTarget);
+              }
+            }}
+          />
+        </div>
+      )}
       {bean?.backImage && !hasImageError(bean.backImage) && (
-        <div className="relative h-20 shrink-0 self-end overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+        <div
+          className={`relative shrink-0 self-end overflow-hidden bg-neutral-100 dark:bg-neutral-800 ${displayImage ? 'h-20' : 'h-32'}`}
+        >
           <Image
             src={bean.backImage}
             alt={bean.name || '咖啡豆背面'}
-            height={80}
-            width={80}
+            height={backSize}
+            width={backSize}
             className="h-full w-auto object-cover"
-            sizes="80px"
+            sizes={`${backSize}px`}
             loading="eager"
             onError={() => markImageError(bean.backImage)}
             onClick={e => onStoredImageClick('back', e.currentTarget)}

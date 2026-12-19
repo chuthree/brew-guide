@@ -5,6 +5,11 @@ import { expect, it, vi } from 'vitest';
 import type { CoffeeBean } from '@/types/app';
 import { useCoffeeBeanStore } from '@/lib/stores/coffeeBeanStore';
 import { notifyStoreUpsert } from '@/lib/supabase/realtime/handlers/StoreNotifier';
+import {
+  saveCoffeeBeanFormDraftSession,
+  loadCoffeeBeanFormDraftSession,
+  clearCoffeeBeanFormDraftSession,
+} from '../coffeeBeanFormDraft';
 import { useCoffeeBeanDraft } from './useCoffeeBeanDraft';
 
 it('keeps the open draft across remote refreshes and reads fresh data on the next edit', async () => {
@@ -57,6 +62,48 @@ it('keeps the open draft across remote refreshes and reads fresh data on the nex
   } finally {
     act(() => root.unmount());
     useCoffeeBeanStore.getState().setBeans([], false);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps the open recognition form separate from the manual draft when import reopens', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const bean = { name: 'Recognized' };
+  const recognition = { bean, image: 'photo' };
+  function Editor({ importing }: { importing: boolean }) {
+    const form = useCoffeeBeanDraft({
+      propBean: bean,
+      persistedBean: null,
+      isOpen: true,
+      isAddMode: true,
+      isEditMode: false,
+      isFormMode: true,
+      recognition: importing ? undefined : recognition,
+      initialBeanState: 'roasted',
+    });
+    return (
+      <button onClick={() => form.setTempBean({ name: 'Edited' })}>
+        {form.recognitionImage}
+      </button>
+    );
+  }
+  try {
+    saveCoffeeBeanFormDraftSession({
+      version: 1,
+      bean: { name: 'Manual' },
+      updatedAt: 1,
+    });
+    act(() => root.render(<Editor importing={false} />));
+    act(() => host.querySelector('button')!.click());
+    act(() => root.render(<Editor importing />));
+    expect(host.textContent).toBe('photo');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(loadCoffeeBeanFormDraftSession()?.bean.name).toBe('Manual');
+  } finally {
+    act(() => root.unmount());
+    clearCoffeeBeanFormDraftSession();
     vi.unstubAllGlobals();
   }
 });

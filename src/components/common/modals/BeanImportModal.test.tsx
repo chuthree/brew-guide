@@ -142,6 +142,45 @@ it.each(['android', 'ios'])(
   }
 );
 
+it.each([
+  { result: { name: 'A' }, reviewBeforeSave: true },
+  { result: [{ name: 'A' }, { name: 'B' }], reviewBeforeSave: false },
+])(
+  'routes one photo with reviewBeforeSave=$reviewBeforeSave',
+  async ({ result, reviewBeforeSave }) => {
+    await act(async () => button('拍照识别咖啡豆').click());
+    await act(async () => button('拍照').click());
+    vi.mocked(recognizeBeanImage).mockResolvedValue(result);
+    await act(async () => button('入库').click());
+    expect(onImport).toHaveBeenCalledOnce();
+    const [data, options] = onImport.mock.calls[0];
+    expect(options).toEqual({
+      reviewBeforeSave,
+      recognitionImage: reviewBeforeSave
+        ? 'data:image/jpeg;base64,/9j/'
+        : undefined,
+    });
+    expect(JSON.parse(data)).toMatchObject(
+      Array.isArray(result) ? result : [result]
+    );
+  }
+);
+
+it('reviews a single bean when only one gallery photo passes validation', async () => {
+  const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
+  const photo = new File([new Uint8Array([255, 216, 255])], 'bean.jpg', {
+    type: 'image/jpeg',
+  });
+  const invalid = new File(['invalid'], 'bad.jpg', { type: 'image/jpeg' });
+  Object.defineProperty(input, 'files', { value: [photo, invalid] });
+  vi.mocked(recognizeBeanImage).mockResolvedValue({ name: 'A' });
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(onImport).toHaveBeenCalledOnce();
+  expect(onImport.mock.calls[0][1].reviewBeforeSave).toBe(true);
+});
+
 it('imports the successful photo and reports a partial batch failure', async () => {
   await act(async () => button('拍照识别咖啡豆').click());
   await act(async () => button('拍照').click());
@@ -150,6 +189,7 @@ it('imports the successful photo and reports a partial batch failure', async () 
     .mockRejectedValueOnce(new Error('识别失败'))
     .mockResolvedValueOnce({ name: '保留这张' });
   await act(async () => button('入库').click());
+  expect(onImport.mock.calls[0][1].reviewBeforeSave).toBe(false);
   expect(JSON.parse(onImport.mock.calls[0][0])).toMatchObject([
     { name: '保留这张' },
   ]);

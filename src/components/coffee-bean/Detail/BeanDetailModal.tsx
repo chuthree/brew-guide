@@ -68,6 +68,8 @@ import RatingSection from './components/RatingSection';
 import RelatedRecordsSection, {
   type RelatedRecordTab,
 } from './components/RelatedRecordsSection';
+import { useBeanFormActions } from '../Form/hooks/useBeanFormActions';
+import { COFFEE_BEAN_IMAGE_COMPRESSION_OPTIONS } from '@/lib/images/imageProcessing';
 import { useCoffeeBeanDraft } from './hooks/useCoffeeBeanDraft';
 
 const BeanPrintModal = dynamic(
@@ -84,6 +86,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
   isOpen: open,
   isCovered = false,
   bean: propBean,
+  recognition,
   onClose,
   onCreateNoteFromBean,
   onOpenRelatedNote,
@@ -107,23 +110,25 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
   const isAddMode = mode === 'add';
   const isEditMode = mode === 'edit';
   const isFormMode = isAddMode || isEditMode;
-  const isRepurchaseMode = isAddMode && !!propBean;
   const storeSettings = useSettingsStore(state => state.settings);
 
   // Store 数据（优化：使用 useMemo 避免每次渲染都查找）
   const storeBean = useCoffeeBeanStore(
     React.useCallback(
       state => {
-        if (!propBean) return null;
+        if (!propBean?.id) return null;
         return state.beans.find(b => b.id === propBean.id) || null;
       },
       [propBean]
     )
   );
 
-  const persistedBean = storeBean || propBean;
+  const persistedBean = storeBean ?? (propBean?.id ? propBean : null);
 
   const {
+    formSession,
+    recognitionImage,
+    canSaveDraft,
     originalBean,
     draftRoasterSettings,
     tempBean,
@@ -135,6 +140,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
     clearDraft,
   } = useCoffeeBeanDraft({
     isAddMode,
+    recognition,
     isEditMode,
     isFormMode,
     isOpen,
@@ -145,6 +151,11 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
     roasterSeparator: storeSettings.roasterSeparator,
   });
 
+  const actions = useBeanFormActions(
+    formSession,
+    COFFEE_BEAN_IMAGE_COMPRESSION_OPTIONS,
+    patch => setTempBean(prev => ({ ...prev, ...patch }))
+  );
   const bean = isFormMode ? (tempBean as CoffeeBean) : persistedBean;
   const currentBeanId = bean?.id;
   const allBeans = useCoffeeBeanStore(state => state.beans);
@@ -341,7 +352,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
     } = {}) => {
       disableAutoPersist();
 
-      if (isAddMode && !preserveSavedDraft) {
+      if (canSaveDraft && !preserveSavedDraft) {
         clearDraft();
       }
 
@@ -358,7 +369,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
       if (isLargeScreen) notifyClosing();
       else setTimeout(notifyClosing, 175);
     },
-    [clearDraft, disableAutoPersist, isAddMode, isLargeScreen, onClose]
+    [clearDraft, disableAutoPersist, canSaveDraft, isLargeScreen, onClose]
   );
 
   const historyCloseRequestRef = React.useRef<() => void>(() => {});
@@ -808,6 +819,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <div className="absolute inset-0 flex min-h-0 flex-col bg-neutral-50 dark:bg-neutral-900">
             <HeaderBar
+              actions={actions}
               roasterSettings={roasterSettings}
               isAddMode={isFormMode}
               isEditMode={isEditMode}
@@ -816,7 +828,7 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
               bean={bean}
               tempBean={tempBean}
               printEnabled={printEnabled}
-              saveButtonLabel={isRepurchaseMode ? '添加' : undefined}
+              saveButtonLabel={isAddMode && propBean ? '添加' : undefined}
               canGoToBrewing={navigationState.visibleTabs.brewing}
               canGoToNotes={navigationState.visibleTabs.notes}
               onClose={handleClose}
@@ -845,12 +857,13 @@ const BeanDetailModal: React.FC<BeanDetailModalProps> = ({
               style={{ overflowY: 'auto', touchAction: 'pan-y pinch-zoom' }}
             >
               <BeanImageSection
+                recognitionImage={recognitionImage}
                 bean={bean}
                 tempBean={tempBean}
                 isAddMode={isFormMode}
                 roasterLogo={roasterLogo}
                 setTempBean={setTempBean}
-                handleUpdateField={handleUpdateField}
+                actions={actions}
                 onImageClick={handleImageClick}
               />
 
