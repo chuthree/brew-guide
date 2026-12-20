@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
 import RecognitionImageButton from './RecognitionImageButton';
@@ -39,6 +39,13 @@ interface BasicInfoProps {
   roastingSourceBeanId?: string | null;
 }
 
+// 数字输入框会清空带单位的值，只处理显示，保留原始库存和精度。
+const amountInputValue = (value?: string) =>
+  String(value ?? '')
+    .trim()
+    .replace(/\s*[g克]$/i, '')
+    .replace(/\.$/, '');
+
 // 判断是否为生豆
 const isGreenBean = (
   bean: Omit<ExtendedCoffeeBean, 'id' | 'timestamp'>
@@ -74,9 +81,9 @@ const BasicInfo: React.FC<BasicInfoProps> = ({
   roasterSuggestions = [],
   roastingSourceBeanId,
 }) => {
-  // 处理容量和剩余容量的状态
-  const [capacityValue, setCapacityValue] = useState('');
-  const [remainingValue, setRemainingValue] = useState('');
+  const [editingCapacity, setEditingCapacity] = useState<string | null>(null);
+  const capacityValue = editingCapacity ?? amountInputValue(bean.capacity);
+  const remainingValue = editingRemaining ?? amountInputValue(bean.remaining);
   // 处理脱水率状态
   const [moistureLoss, setMoistureLoss] = useState('');
   const [isMoistureFocused, setIsMoistureFocused] = useState(false);
@@ -115,18 +122,9 @@ const BasicInfo: React.FC<BasicInfoProps> = ({
     updateRoastLevel(roastProfile.roastLevel);
 
     if (roastProfile.roastedAmount) {
-      setRemainingValue(roastProfile.roastedAmount);
       onBeanChange('remaining')(roastProfile.roastedAmount);
     }
   };
-
-  // 初始化和同步容量值
-  useEffect(() => {
-    setCapacityValue(bean.capacity || '');
-    setRemainingValue(
-      editingRemaining !== null ? editingRemaining : bean.remaining || ''
-    );
-  }, [bean.capacity, bean.remaining, editingRemaining]);
 
   // 判断是否处于“生豆转熟豆”的烘焙流程（用于 UI 和逻辑控制）
   const isInRoastingMode = isRoastingConversion(bean, roastingSourceBeanId);
@@ -181,20 +179,18 @@ const BasicInfo: React.FC<BasicInfoProps> = ({
 
   // 处理容量变化 - 只更新本地状态，不触发主表单更新
   const handleCapacityChange = (value: string) => {
-    setCapacityValue(value);
+    setEditingCapacity(value);
 
     if (isInRoastingMode && remainingValue) {
       syncRoastProfileFromAmounts(value, remainingValue);
     }
   };
 
-  // 处理剩余容量变化 - 只更新本地状态，不触发烘焙度计算
   const handleRemainingChange = (value: string) => {
     // 确保剩余容量不大于总容量
     if (capacityValue && parseFloat(value) > parseFloat(capacityValue)) {
       value = capacityValue;
     }
-    setRemainingValue(value);
     onBeanChange('remaining')(value);
 
     if (isInRoastingMode) {
@@ -435,7 +431,10 @@ const BasicInfo: React.FC<BasicInfoProps> = ({
                 placeholder={isInRoastingMode ? '生豆量' : '总量'}
                 className="w-full border-b border-neutral-300 bg-transparent py-2 text-center outline-none dark:border-neutral-700"
                 onBlur={() => {
-                  onBeanChange('capacity')(capacityValue);
+                  setEditingCapacity(null);
+                  if (capacityValue !== amountInputValue(bean.capacity)) {
+                    onBeanChange('capacity')(capacityValue);
+                  }
 
                   // 烘焙模式下，如果已有剩余量，计算脱水率和烘焙度
                   if (isInRoastingMode && remainingValue) {

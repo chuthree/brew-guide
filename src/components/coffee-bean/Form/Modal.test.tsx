@@ -90,7 +90,7 @@ it('keeps typed fields when the original bean photo finishes loading', async () 
 const front = 'data:image/png;base64,AAAA';
 const back = 'data:image/png;base64,BBBB';
 
-async function renderRecognizedBean() {
+async function renderBeanForm(bean?: CoffeeBean) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -106,15 +106,80 @@ async function renderRecognizedBean() {
     root.render(
       <CoffeeBeanFormModal
         showForm
-        initialBean={{ name: 'Ethiopia' }}
-        recognitionImage={front}
+        initialBean={bean ?? { name: 'Ethiopia' }}
+        recognitionImage={bean ? undefined : front}
         onSave={onSave}
         onClose={vi.fn()}
       />
     )
   );
-  return { button, onSave };
+  const input = (placeholder: string) =>
+    host.querySelector<HTMLInputElement>(
+      `input[placeholder="${placeholder}"]`
+    )!;
+  return { input, button, onSave };
 }
+
+it.each([
+  ['14g', '100', '14', '100'],
+  [' 14 ', '100 g', '14', '100'],
+  ['14.', '100', '14', '100'],
+  ['0克', '100', '0', '100'],
+  ['14.125', '100.125g', '14.125', '100.125'],
+  ['', '100', '', '100'],
+])(
+  'shows the remaining grams when editing "%s" / "%s" without changing stock',
+  async (remaining, capacity, expectedRemaining, expectedCapacity) => {
+    imageStore.getSource.mockResolvedValue(undefined);
+    const { input, button, onSave } = await renderBeanForm({
+      id: 'saved',
+      timestamp: 1,
+      name: 'Saved',
+      capacity,
+      remaining,
+    });
+    expect(input('剩余量').value).toBe(expectedRemaining);
+    expect(input('总量').value).toBe(expectedCapacity);
+    act(() => {
+      input('总量').dispatchEvent(new Event('focusout', { bubbles: true }));
+    });
+    await act(async () => button('快速保存').click());
+    expect(onSave.mock.calls[0][0]).toMatchObject({ capacity, remaining });
+  }
+);
+
+it('saves edited amounts after opening a bean with gram units', async () => {
+  imageStore.getSource.mockResolvedValue(undefined);
+  const { input, button, onSave } = await renderBeanForm({
+    id: 'saved',
+    timestamp: 1,
+    name: 'Saved',
+    capacity: '100g',
+    remaining: '14g',
+  });
+  for (const [field, value] of [
+    ['总量', '120'],
+    ['剩余量', '12.5'],
+  ]) {
+    const element = input(field);
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value'
+      )!.set!.call(element, value);
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      element.dispatchEvent(new Event('focusout', { bubbles: true }));
+    });
+    expect(element.value).toBe(value);
+  }
+  await act(async () => button('快速保存').click());
+  expect(onSave.mock.calls[0][0]).toMatchObject({
+    capacity: '120',
+    remaining: '12.5',
+  });
+});
 
 it('waits for the back photo, saves once and allows retry after failure', async () => {
   const reading = Promise.withResolvers<File>();
@@ -123,7 +188,7 @@ it('waits for the back photo, saves once and allows retry after failure', async 
   vi.spyOn(imageProcessing, 'processImageFile').mockReturnValueOnce(
     processing.promise
   );
-  const { button, onSave } = await renderRecognizedBean();
+  const { button, onSave } = await renderBeanForm();
   expect(button('添加背面图片')).toBeNull();
   await act(async () => button('使用识别图片作为正面').click());
   await act(async () => button('添加背面图片').click());
@@ -160,7 +225,7 @@ it('allows a back photo without saving the roaster logo as the front', async () 
     'data:image/png;base64,CCCC'
   );
   vi.spyOn(imageProcessing, 'processImageFile').mockResolvedValueOnce(back);
-  const { button, onSave } = await renderRecognizedBean();
+  const { button, onSave } = await renderBeanForm();
   await act(async () => button('添加背面图片').click());
   expect(button('快速保存').disabled).toBe(false);
   await act(async () => button('添加背面图片').click());
