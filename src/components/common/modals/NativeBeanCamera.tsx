@@ -2,6 +2,7 @@ import { registerPlugin } from '@capacitor/core';
 import { useIsPresent } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RECOGNITION_MAX_EDGE } from '@/lib/images/imagePolicy';
+import { cn } from '@/lib/utils/classNameUtils';
 import { fileDataToBlob } from '@/lib/utils/imageCapture';
 import BeanCameraLayout, { type BeanCameraProps } from './BeanCameraLayout';
 
@@ -58,10 +59,13 @@ export default function NativeBeanCamera({
     function position() {
       if (disposed) return;
       const rect = element!.getBoundingClientRect();
-      const x = Math.round(rect.x);
-      const y = Math.round(rect.y);
-      const size = Math.round(rect.width);
-      const viewportWidth = window.innerWidth;
+      const ratio = window.devicePixelRatio;
+      const x = Math.round(rect.x * ratio);
+      const y = Math.round(rect.y * ratio);
+      const size = Math.round(rect.width * ratio);
+      const viewportWidth = Math.round(
+        (window.visualViewport?.width || window.innerWidth) * ratio
+      );
       if (
         size &&
         (!last ||
@@ -94,15 +98,19 @@ export default function NativeBeanCamera({
   }, [isPresent]);
 
   const handleCapture = useCallback(() => onCapture(takePhoto), [onCapture]);
+  const ready = status === 'ready';
   return (
     <BeanCameraLayout
       {...layout}
-      handleCapture={status === 'ready' ? handleCapture : undefined}
+      handleCapture={ready ? handleCapture : undefined}
       viewfinder={
         <div
           ref={host}
           data-vaul-no-drag
-          className="relative grid aspect-square w-full touch-none place-items-center overflow-hidden rounded-3xl bg-neutral-950"
+          className={cn(
+            'relative grid aspect-square w-full touch-none place-items-center overflow-hidden rounded-3xl',
+            !ready && 'bg-neutral-950'
+          )}
         >
           {status === 'failed' && (
             <p className="p-6 text-center text-sm text-white">

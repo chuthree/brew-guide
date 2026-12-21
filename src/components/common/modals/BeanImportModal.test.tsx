@@ -89,7 +89,7 @@ beforeEach(async () => {
   vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
   vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-    new DOMRect(24, 200, 345, 345)
+    new DOMRect(24, 382.46, 363.43, 363.43)
   );
   root = createRoot(container);
   await act(async () =>
@@ -110,12 +110,14 @@ it.each(['android', 'ios'])(
   'keeps the original drawer and takes five photos using one embedded preview on %s',
   async platform => {
     vi.mocked(Capacitor.getPlatform).mockReturnValue(platform);
+    vi.stubGlobal('devicePixelRatio', 2.625);
+    vi.stubGlobal('visualViewport', { width: 1080 / 2.625 });
     await act(async () => button('拍照识别咖啡豆').click());
     expect(native.start).toHaveBeenCalledWith({
-      x: 24,
-      y: 200,
-      size: 345,
-      viewportWidth: window.innerWidth,
+      x: 63,
+      y: 1004,
+      size: 954,
+      viewportWidth: 1080,
     });
     expect(native.capture).not.toHaveBeenCalled();
     expect(container.textContent).toContain('咖啡豆包装');
