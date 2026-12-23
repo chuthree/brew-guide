@@ -235,14 +235,18 @@ const RadarChart: React.FC<{
     };
   }, [ratings, radius, maxValue, fontSize, labelDistance]);
 
-  // 生成带圆角的多边形路径
+  // 统一的基础圆角半径（按维度得分 / 网格层级等比缩放，保证前景数据与背景网格圆角一致）
+  const baseCornerRadius = 6;
+
+  // 生成带圆角的多边形路径（支持为每个顶点单独指定圆角半径）
   const createRoundedPolygonPath = (
-    pts: { x: number; y: number }[],
-    cornerRadius: number
+    pts: { x: number; y: number; cornerRadius?: number }[],
+    defaultCornerRadius: number
   ) => {
-    if (pts.length < 3) return '';
+    if (pts.length < 3) return { d: '', cornerApexes: [] as { x: number; y: number }[] };
 
     const path: string[] = [];
+    const cornerApexes: { x: number; y: number }[] = [];
     const n = pts.length;
 
     for (let i = 0; i < n; i++) {
@@ -250,47 +254,40 @@ const RadarChart: React.FC<{
       const curr = pts[i];
       const next = pts[(i + 1) % n];
 
-      // 计算从前一个点到当前点的方向
       const dx1 = curr.x - prev.x;
       const dy1 = curr.y - prev.y;
       const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
 
-      // 计算从当前点到下一个点的方向
       const dx2 = next.x - curr.x;
       const dy2 = next.y - curr.y;
       const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
 
-      // 如果边长为0（连续点重合），直接连线不做圆角处理
       if (len1 < 0.01 || len2 < 0.01) {
-        if (i === 0) {
-          path.push(`M ${curr.x} ${curr.y}`);
-        } else {
-          path.push(`L ${curr.x} ${curr.y}`);
-        }
+        path.push(`${i === 0 ? 'M' : 'L'} ${curr.x} ${curr.y}`);
+        cornerApexes.push({ x: curr.x, y: curr.y });
         continue;
       }
 
-      // 限制圆角半径不超过边长的一半
+      const cornerRadius = curr.cornerRadius ?? defaultCornerRadius;
       const r = Math.min(cornerRadius, len1 / 2, len2 / 2);
 
-      // 计算圆角起点和终点
       const startX = curr.x - (dx1 / len1) * r;
       const startY = curr.y - (dy1 / len1) * r;
       const endX = curr.x + (dx2 / len2) * r;
       const endY = curr.y + (dy2 / len2) * r;
 
-      if (i === 0) {
-        path.push(`M ${startX} ${startY}`);
-      } else {
-        path.push(`L ${startX} ${startY}`);
-      }
-
-      // 使用二次贝塞尔曲线绘制圆角
+      path.push(`${i === 0 ? 'M' : 'L'} ${startX} ${startY}`);
       path.push(`Q ${curr.x} ${curr.y} ${endX} ${endY}`);
+
+      // 二次贝塞尔曲线中点（t = 0.5），用于让径向轴线精准止于外圈圆角顶点
+      cornerApexes.push({
+        x: 0.25 * startX + 0.5 * curr.x + 0.25 * endX,
+        y: 0.25 * startY + 0.5 * curr.y + 0.25 * endY,
+      });
     }
 
     path.push('Z');
-    return path.join(' ');
+    return { d: path.join(' '), cornerApexes };
   };
 
   const { centerX, centerY } = viewBox as {
@@ -300,51 +297,60 @@ const RadarChart: React.FC<{
     h: number;
   };
 
-  // 生成数据区域的路径（带圆角）
+  // 生成数据区域的路径（每个顶点的圆角与所在网格层级保持同一比例）
   const dataPath = useMemo(() => {
     if (points.length < 3) return '';
-    const pts = points.map(p => ({ x: p.x, y: p.y }));
-    return createRoundedPolygonPath(pts, 4);
+    const pts = points.map(p => ({
+      x: p.x,
+      y: p.y,
+      cornerRadius: baseCornerRadius * p.normalizedValue,
+    }));
+    return createRoundedPolygonPath(pts, baseCornerRadius).d;
   }, [points]);
 
   // 生成对比笔记的路径
   const comparePath = useMemo(() => {
     if (!compareRatings || points.length < 3) return '';
 
-    // 根据当前评分维度生成对比笔记的点
     const comparePts = points.map(p => {
       const compareValue = compareRatings[p.id] ?? 0;
       const normalizedCompare = compareValue / maxValue;
       return {
         x: centerX + Math.cos(p.angle) * radius * normalizedCompare,
         y: centerY + Math.sin(p.angle) * radius * normalizedCompare,
+        cornerRadius: baseCornerRadius * normalizedCompare,
       };
     });
 
-    // 检查是否有有效数据
     const hasValidData = points.some(p => (compareRatings[p.id] ?? 0) > 0);
     if (!hasValidData) return '';
 
-    return createRoundedPolygonPath(comparePts, 4);
+    return createRoundedPolygonPath(comparePts, baseCornerRadius).d;
   }, [points, compareRatings, maxValue, centerX, centerY, radius]);
 
-  // 生成网格线（同心多边形或圆形）
+  // 生成网格线（同心多边形或圆形）及多边形外圈圆角端点
   const gridLevels = [0.2, 0.4, 0.6, 0.8, 1];
-  const gridPaths = useMemo(() => {
-    if (points.length < 3) return [];
-
-    if (shape === 'circle') {
-      // 圆形网格：返回空数组，使用 circle 元素渲染
-      return [];
+  const { gridPaths, outerAxisEndpoints } = useMemo(() => {
+    if (points.length < 3) {
+      return { gridPaths: [] as string[], outerAxisEndpoints: null };
     }
 
-    return gridLevels.map(level => {
+    if (shape === 'circle') {
+      return { gridPaths: [] as string[], outerAxisEndpoints: null };
+    }
+
+    const levels = gridLevels.map(level => {
       const pts = points.map(p => ({
         x: centerX + Math.cos(p.angle) * radius * level,
         y: centerY + Math.sin(p.angle) * radius * level,
       }));
-      return createRoundedPolygonPath(pts, 3 * level);
+      return createRoundedPolygonPath(pts, baseCornerRadius * level);
     });
+
+    return {
+      gridPaths: levels.map(item => item.d),
+      outerAxisEndpoints: levels[levels.length - 1]?.cornerApexes ?? null,
+    };
   }, [points, centerX, centerY, radius, shape]);
 
   if (ratings.length < 3) {
@@ -363,7 +369,8 @@ const RadarChart: React.FC<{
               r={radius * level}
               fill="none"
               stroke="currentColor"
-              strokeWidth={index === gridLevels.length - 1 ? 1 : 0.5}
+              strokeWidth={0.5}
+              vectorEffect="non-scaling-stroke"
               className="text-neutral-200 dark:text-neutral-700"
             />
           ))
@@ -373,24 +380,29 @@ const RadarChart: React.FC<{
               d={path}
               fill="none"
               stroke="currentColor"
-              strokeWidth={index === gridPaths.length - 1 ? 1 : 0.5}
+              strokeWidth={0.5}
+              vectorEffect="non-scaling-stroke"
               className="text-neutral-200 dark:text-neutral-700"
             />
           ))}
 
       {/* 轴线 */}
-      {points.map((point, index) => (
-        <line
-          key={index}
-          x1={centerX}
-          y1={centerY}
-          x2={point.axisX}
-          y2={point.axisY}
-          stroke="currentColor"
-          strokeWidth={0.5}
-          className="text-neutral-200 dark:text-neutral-700"
-        />
-      ))}
+      {points.map((point, index) => {
+        const end = outerAxisEndpoints?.[index];
+        return (
+          <line
+            key={index}
+            x1={centerX}
+            y1={centerY}
+            x2={end ? end.x : point.axisX}
+            y2={end ? end.y : point.axisY}
+            stroke="currentColor"
+            strokeWidth={0.5}
+            vectorEffect="non-scaling-stroke"
+            className="text-neutral-200 dark:text-neutral-700"
+          />
+        );
+      })}
 
       {/* 对比笔记区域 */}
       <AnimatePresence>
@@ -401,6 +413,7 @@ const RadarChart: React.FC<{
             fillOpacity={0.05}
             stroke="currentColor"
             strokeWidth={1}
+            strokeLinejoin="round"
             strokeOpacity={0.15}
             strokeDasharray="4 3"
             className="text-neutral-600 dark:text-neutral-300"
@@ -419,6 +432,7 @@ const RadarChart: React.FC<{
         fillOpacity={0.15}
         stroke="currentColor"
         strokeWidth={1.5}
+        strokeLinejoin="round"
         className="text-neutral-700 dark:text-neutral-300"
       />
 
