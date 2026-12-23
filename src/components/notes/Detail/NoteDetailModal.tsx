@@ -92,6 +92,8 @@ type ImageHeightState = {
 };
 
 const EMPTY_MULTI_IMAGE_ERRORS = new Set<string>();
+const DETAIL_TAG_CLASS_NAME =
+  'bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800/40 dark:text-neutral-300';
 const MULTI_IMAGE_TILE_SIZE_REM = 6;
 const MULTI_IMAGE_GAP_REM = 0.25;
 
@@ -664,10 +666,7 @@ const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
   );
   const hasTasteRatings = validTasteRatings.length > 0;
   const tasteRatingTags = validTasteRatings.map(rating => (
-    <span
-      key={rating.id}
-      className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800/40 dark:text-neutral-300"
-    >
+    <span key={rating.id} className={DETAIL_TAG_CLASS_NAME}>
       {rating.label} {rating.value}
     </span>
   ));
@@ -1168,7 +1167,7 @@ const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
                               {beanFlavorTags.map(flavor => (
                                 <span
                                   key={flavor}
-                                  className="bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800/40 dark:text-neutral-300"
+                                  className={DETAIL_TAG_CLASS_NAME}
                                 >
                                   {flavor}
                                 </span>
@@ -1240,7 +1239,7 @@ const NoteDetailModal: React.FC<NoteDetailModalProps> = ({
 
                         {note.rating > 0 && (
                           <InfoRow label="总评">
-                            <span className="-mt-0.5 bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800/40 dark:text-neutral-300">
+                            <span className={`-mt-0.5 ${DETAIL_TAG_CLASS_NAME}`}>
                               {note.rating}/5
                             </span>
                           </InfoRow>
