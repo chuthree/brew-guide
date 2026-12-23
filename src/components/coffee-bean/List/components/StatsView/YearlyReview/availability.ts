@@ -7,9 +7,7 @@ import { MIN_REVIEW_BEANS } from './constants';
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/**
- * 以 `year * 12 + monthIndex` 编码当前本地年月，作为稳定原始快照。
- */
+/** 以 `year * 12 + monthIndex` 编码当前本地年月，作为稳定原始快照。 */
 const getCurrentYearMonth = (): number => {
   const now = new Date();
   return now.getFullYear() * 12 + now.getMonth();
@@ -24,118 +22,115 @@ function subscribeToCalendarMonth(notify: () => void) {
   let timer: number;
   const schedule = () => {
     window.clearTimeout(timer);
-    notify();
-    const remaining = Math.max(1000, getNextMonthStartMs(new Date()) - Date.now());
+    const remaining = Math.max(
+      1000,
+      getNextMonthStartMs(new Date()) - Date.now()
+    );
     // 浏览器定时器的最长延迟为 2^31 - 1 毫秒。
-    timer = window.setTimeout(schedule, Math.min(remaining, MAX_TIMEOUT_MS));
+    timer = window.setTimeout(() => {
+      notify();
+      schedule();
+    }, Math.min(remaining, MAX_TIMEOUT_MS));
+  };
+  const handleVisibilityChange = () => {
+    notify();
+    schedule();
   };
   schedule();
-  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
   return () => {
     window.clearTimeout(timer);
-    document.removeEventListener('visibilitychange', schedule);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
 }
 
-/**
- * 过滤指定年份的咖啡豆（生豆按购买日期，熟豆按烘焙日期）。
- */
-export function filterBeansByYear(
-  beans: CoffeeBean[],
-  year: number
-): CoffeeBean[] {
-  const yearPrefix = String(year);
-  return beans.filter(bean => {
-    const date =
-      bean.beanState === 'green' ? bean.purchaseDate : bean.roastDate;
-    return date?.slice(0, 4) === yearPrefix;
-  });
-}
-
-/**
- * 过滤指定年份的手动冲煮记录。
- */
-export function filterNotesByYear(
-  notes: BrewingNote[],
-  year: number
-): BrewingNote[] {
-  return notes.filter(
-    note => !note.source && new Date(note.timestamp).getFullYear() === year
+const useCurrentYearMonth = (): number | null =>
+  useSyncExternalStore(
+    subscribeToCalendarMonth,
+    getCurrentYearMonth,
+    getServerSnapshot
   );
-}
+
+const parseYearFromDateString = (dateStr?: string): number | null => {
+  const match = dateStr?.trim().match(/^(\d{4})/);
+  return match ? Number(match[1]) : null;
+};
+
+const getTimestampYear = (timestamp?: number): number | null => {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
+    return null;
+  }
+  const year = new Date(timestamp).getFullYear();
+  return Number.isNaN(year) ? null : year;
+};
 
 /**
- * 判断指定年份的数据是否满足年度回顾门槛（至少 5 款豆子且至少 1 条冲煮记录）。
+ * 解析咖啡豆归属的回顾年份：
+ * - 优先使用业务日期（生豆取购买日期，熟豆取烘焙日期）
+ * - 未填写业务日期时，回退到添加时间（createdAt ?? timestamp）
  */
-export function hasEnoughReviewDataForYear(
+const getBeanReviewYear = (bean: CoffeeBean): number | null => {
+  const businessDate =
+    bean.beanState === 'green' ? bean.purchaseDate : bean.roastDate;
+  return (
+    parseYearFromDateString(businessDate) ??
+    getTimestampYear(bean.createdAt ?? bean.timestamp)
+  );
+};
+
+const hasEnoughReviewDataForYear = (
   beans: CoffeeBean[],
   notes: BrewingNote[],
   year: number
-): boolean {
-  const yearPrefix = String(year);
+): boolean => {
   let beanCount = 0;
   for (const bean of beans) {
-    const date =
-      bean.beanState === 'green' ? bean.purchaseDate : bean.roastDate;
-    if (date?.slice(0, 4) === yearPrefix) {
+    if (getBeanReviewYear(bean) === year) {
       beanCount += 1;
       if (beanCount >= MIN_REVIEW_BEANS) break;
     }
   }
-  if (beanCount < MIN_REVIEW_BEANS) return false;
-  return notes.some(
-    note => !note.source && new Date(note.timestamp).getFullYear() === year
+  return (
+    beanCount >= MIN_REVIEW_BEANS &&
+    notes.some(note => getTimestampYear(note.timestamp) === year)
   );
-}
+};
 
-/**
- * 返回当前年度窗口对应的回顾年份：
- * - 每年 12 月：当年
- * - 次年 1 月：上一年
- * - 其余月份：null（不主动弹出提醒或「全部」视图 Banner）
- */
-export function getActiveReviewWindowYear(yearMonth: number): number | null {
+/** 每年 12 月对应当年，次年 1 月对应上一年，其余月份不主动提醒。 */
+const getActiveReviewWindowYear = (yearMonth: number): number | null => {
   const currentYear = Math.floor(yearMonth / 12);
   const monthIndex = yearMonth % 12;
   if (monthIndex === 11) return currentYear;
   if (monthIndex === 0) return currentYear - 1;
   return null;
-}
+};
 
-/**
- * 判断指定年份是否已到达可查看时间：
- * - 往年：随时可看
- * - 当年：12 月 1 日起解锁
- * - 未来年份：不可看
- */
-export function isYearReviewUnlocked(year: number, yearMonth: number): boolean {
+/** 往年随时可看；当年 12 月 1 日起解锁；未来年份不可看。 */
+const isYearReviewUnlocked = (year: number, yearMonth: number): boolean => {
   const currentYear = Math.floor(yearMonth / 12);
   const monthIndex = yearMonth % 12;
-  if (year < currentYear) return true;
-  if (year === currentYear) return monthIndex === 11;
-  return false;
+  return year < currentYear || (year === currentYear && monthIndex === 11);
+};
+
+/** 过滤指定年份的咖啡豆。 */
+export function filterBeansByYear(
+  beans: CoffeeBean[],
+  year: number
+): CoffeeBean[] {
+  return beans.filter(bean => getBeanReviewYear(bean) === year);
 }
 
-/**
- * 解析统计页「按年」筛选中的年份字符串（如 "2025"）。
- */
-export function parseSelectedReviewYear(
-  selectedDate: string | null | undefined
-): number | null {
-  if (!selectedDate || !/^\d{4}$/.test(selectedDate)) return null;
-  const parsed = Number(selectedDate);
-  return Number.isInteger(parsed) ? parsed : null;
+/** 过滤指定年份的记录（不区分记录类型）。 */
+export function filterNotesByYear(
+  notes: BrewingNote[],
+  year: number
+): BrewingNote[] {
+  return notes.filter(note => getTimestampYear(note.timestamp) === year);
 }
 
-/**
- * 当前处于年度回顾窗口且该年数据满足门槛时，返回对应的年份；否则返回 null。
- */
+/** 当前处于年度回顾提醒窗口且该年数据满足门槛时返回对应年份，否则返回 null。 */
 export function useActiveYearlyReviewYear(): number | null {
-  const yearMonth = useSyncExternalStore(
-    subscribeToCalendarMonth,
-    getCurrentYearMonth,
-    getServerSnapshot
-  );
+  const yearMonth = useCurrentYearMonth();
   const beans = useCoffeeBeanStore(state => state.beans);
   const notes = useBrewingNoteStore(state => state.notes);
 
@@ -149,33 +144,40 @@ export function useActiveYearlyReviewYear(): number | null {
   }, [yearMonth, beans, notes]);
 }
 
-/**
- * 返回所有已解锁且满足数据门槛的年度回顾年份（按年份降序排列）。
- */
+/** 返回所有已解锁且满足数据门槛的年度回顾年份（按年份降序排列）。 */
 export function useAvailableReviewYears(): number[] {
-  const yearMonth = useSyncExternalStore(
-    subscribeToCalendarMonth,
-    getCurrentYearMonth,
-    getServerSnapshot
-  );
+  const yearMonth = useCurrentYearMonth();
   const beans = useCoffeeBeanStore(state => state.beans);
   const notes = useBrewingNoteStore(state => state.notes);
 
   return useMemo(() => {
     if (yearMonth === null) return [];
-    const candidateYears = new Set<number>();
+
+    const beanCountByYear = new Map<number, number>();
     for (const bean of beans) {
-      const date =
-        bean.beanState === 'green' ? bean.purchaseDate : bean.roastDate;
-      const year = parseSelectedReviewYear(date?.slice(0, 4));
-      if (year !== null) candidateYears.add(year);
+      const year = getBeanReviewYear(bean);
+      if (year !== null) {
+        beanCountByYear.set(year, (beanCountByYear.get(year) ?? 0) + 1);
+      }
     }
-    return Array.from(candidateYears)
-      .filter(
-        year =>
-          isYearReviewUnlocked(year, yearMonth) &&
-          hasEnoughReviewDataForYear(beans, notes, year)
-      )
-      .sort((a, b) => b - a);
+
+    const yearsWithNotes = new Set<number>();
+    for (const note of notes) {
+      const year = getTimestampYear(note.timestamp);
+      if (year !== null) yearsWithNotes.add(year);
+    }
+
+    const availableYears: number[] = [];
+    for (const [year, count] of beanCountByYear) {
+      if (
+        count >= MIN_REVIEW_BEANS &&
+        yearsWithNotes.has(year) &&
+        isYearReviewUnlocked(year, yearMonth)
+      ) {
+        availableYears.push(year);
+      }
+    }
+
+    return availableYears.sort((a, b) => b - a);
   }, [yearMonth, beans, notes]);
 }
