@@ -49,6 +49,13 @@ import { selectBrowserImage } from '@/lib/utils/selectBrowserImage';
 const WebBeanCamera = dynamic(() => import('./WebBeanCamera'), { ssr: false });
 const SYSTEM_CAMERA_KEY = 'beanImportUseSystemCamera';
 
+function canUseNativeBeanCamera() {
+  return (
+    Capacitor.isNativePlatform() &&
+    Capacitor.isPluginAvailable('BrewGuideBeanCamera')
+  );
+}
+
 function canUseWebViewfinder() {
   return (
     typeof window !== 'undefined' &&
@@ -688,8 +695,7 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
 
   const isSystemCameraMode = useCallback(
     () =>
-      !Capacitor.isNativePlatform() &&
-      (useSystemCamera || !canUseWebViewfinder()),
+      !canUseNativeBeanCamera() && (useSystemCamera || !canUseWebViewfinder()),
     [useSystemCamera]
   );
 
@@ -982,7 +988,7 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
         return jsonInputContent;
       case 'camera-preview': {
         if (!showForm) return null;
-        if (Capacitor.isNativePlatform()) {
+        if (canUseNativeBeanCamera()) {
           return (
             <NativeBeanCamera
               photoCount={selectedImages.length}

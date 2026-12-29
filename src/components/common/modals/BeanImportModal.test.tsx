@@ -23,6 +23,7 @@ vi.mock('@capacitor/core', async importOriginal => {
     Capacitor: {
       getPlatform: vi.fn(),
       isNativePlatform: vi.fn(() => Capacitor.getPlatform() !== 'web'),
+      isPluginAvailable: vi.fn(() => Capacitor.getPlatform() !== 'web'),
     },
   };
 });
@@ -300,6 +301,32 @@ it('uses system camera directly when web viewfinder is unavailable', async () =>
   expect(getUserMedia).not.toHaveBeenCalled();
   expect(container.querySelector('video')).toBeNull();
   expect(container.querySelectorAll('img')).toHaveLength(1);
+});
+
+it('falls back to web viewfinder when native shell lacks BrewGuideBeanCamera plugin', async () => {
+  vi.mocked(Capacitor.getPlatform).mockReturnValue('android');
+  vi.mocked(Capacitor.isPluginAvailable).mockReturnValue(false);
+  const track = { stop: vi.fn() };
+  getUserMedia.mockResolvedValue({
+    getTracks: () => [track],
+    getVideoTracks: () => [track],
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(
+    1920
+  );
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(
+    1080
+  );
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+
+  await act(async () => {
+    button('拍照识别咖啡豆').click();
+    await import('./WebBeanCamera');
+  });
+  expect(native.start).not.toHaveBeenCalled();
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(container.querySelector('video')).not.toBeNull();
 });
 
 it('ignores duplicate taps and a photo returned after closing the import drawer', async () => {
