@@ -50,14 +50,9 @@ import {
   type Method,
   type CustomEquipment,
 } from '@/lib/core/config';
-import { getCommonMethodsForEquipment } from '@/lib/brewing/methodAvailability';
 import { loadCustomEquipments } from '@/lib/stores/customEquipmentStore';
-import { loadCustomMethods } from '@/lib/stores/customMethodStore';
 import { useEquipmentStore } from '@/lib/stores/equipmentStore';
-import {
-  getEquipmentNameById,
-  getEquipmentIdByName,
-} from '@/lib/utils/equipmentUtils';
+import { getEquipmentNameById } from '@/lib/utils/equipmentUtils';
 import {
   normalizeBrewingNoteParams,
   getNoteEspressoMeasurements,
@@ -349,7 +344,6 @@ const BrewingNoteForm: React.FC<BrewingNoteFormProps> = ({
   const [availableEquipments, setAvailableEquipments] = useState<
     ((typeof equipmentList)[0] | CustomEquipment)[]
   >([]);
-  const [availableMethods, setAvailableMethods] = useState<Method[]>([]);
   const [selectedEquipment, setSelectedEquipment] = useState(
     initialData.equipmentId || initialData.equipment || ''
   );
@@ -361,6 +355,9 @@ const BrewingNoteForm: React.FC<BrewingNoteFormProps> = ({
   );
   const [selectedMethod, setSelectedMethod] = useState(
     initialData.methodId || initialData.method || ''
+  );
+  const [selectedMethodName, setSelectedMethodName] = useState(
+    initialData.methodName || initialData.method || ''
   );
 
   const [selectionChanged, setSelectionChanged] = useState(false);
@@ -594,38 +591,16 @@ const BrewingNoteForm: React.FC<BrewingNoteFormProps> = ({
         }
 
         setAvailableEquipments(allEquipments);
-
-        // 加载自定义方案
-        const customMethods = await loadCustomMethods();
-
-        // 🔥 如果有选中的器具，加载对应的方案（兼容ID和名称）
-        if (initialData.equipment) {
-          // 规范化器具标识为ID（名称会被转为ID，ID保持不变）
-          // 使用同步版本的规范化函数
-          const equipmentId = getEquipmentIdByName(
-            initialData.equipment,
-            customEquips
-          );
-
-          // 使用规范化后的ID查找方案
-          const equipmentMethods = customMethods[equipmentId] || [];
-          const hiddenIds = settings?.hiddenCommonMethods?.[equipmentId] || [];
-          const commonEquipmentMethods = getCommonMethodsForEquipment(
-            equipmentId,
-            customEquips
-          ).filter(method => !hiddenIds.includes(method.id || method.name));
-          setAvailableMethods([...equipmentMethods, ...commonEquipmentMethods]);
-        }
       } catch (error) {
         // Log error in development only
         if (process.env.NODE_ENV === 'development') {
-          console.error('加载器具和方案数据失败:', error);
+          console.error('加载器具数据失败:', error);
         }
       }
     };
 
     loadEquipmentsAndMethods();
-  }, [initialData.equipment, settings]);
+  }, [settings]);
 
   // 简化的数据更新逻辑
   const prevInitialDataRef = useRef<typeof initialData>(initialData);
@@ -817,6 +792,9 @@ const BrewingNoteForm: React.FC<BrewingNoteFormProps> = ({
         // 更新方案
         if (selection.methodId) {
           setSelectedMethod(selection.methodId);
+          setSelectedMethodName(
+            selection.methodName || selection.method?.name || selection.methodId
+          );
           // 如果有方案参数，更新参数
           if (selection.method?.params) {
             applyMethodParams(selection.method.params);
@@ -824,6 +802,7 @@ const BrewingNoteForm: React.FC<BrewingNoteFormProps> = ({
         } else {
           // 没有选择方案，清空方案
           setSelectedMethod('');
+          setSelectedMethodName('');
           applyMethodParams(undefined, '');
         }
 
@@ -861,13 +840,10 @@ const BrewingNoteForm: React.FC<BrewingNoteFormProps> = ({
     if (!selectedMethod || selectedMethod.trim() === '') {
       return '';
     }
-    const method = availableMethods.find(
-      m => m.name === selectedMethod || m.id === selectedMethod
-    );
-    return method?.name || selectedMethod || '';
+    return selectedMethodName || selectedMethod;
   }, [
-    availableMethods,
     selectedMethod,
+    selectedMethodName,
     initialData.methodName,
     selectionChanged,
   ]);

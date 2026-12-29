@@ -7,11 +7,13 @@ import { getCommonMethodsForEquipment } from '@/lib/brewing/methodAvailability';
 import { loadCustomEquipments } from '@/lib/stores/customEquipmentStore';
 import { loadCustomMethods } from '@/lib/stores/customMethodStore';
 import { filterHiddenEquipments } from '@/lib/stores/settingsStore';
+import { isCoffeeOnlyNoteParams } from '@/lib/notes/noteDisplay';
 import { SettingsOptions } from '@/components/settings/Settings';
 import hapticsUtils from '@/lib/ui/haptics';
 import EquipmentCategoryBar from './EquipmentCategoryBar';
 import MethodSelector from './MethodSelector';
 import PickerDrawerFrame from './PickerDrawerFrame';
+import { resolvePickerSelection } from './noteCatalogSelection';
 
 export interface EquipmentMethodSelection {
   equipmentId: string;
@@ -66,24 +68,17 @@ const EquipmentMethodPickerDrawer: React.FC<
   >({});
   const [dataLoaded, setDataLoaded] = useState(false);
 
-  // 选择状态 - 内部临时状态
-  const [tempEquipmentId, setTempEquipmentId] = useState<string>(
-    selectedEquipmentId || ''
-  );
-  const [tempMethodId, setTempMethodId] = useState<string>(
-    selectedMethodId || ''
-  );
+  // 选择状态 - 用户在抽屉内的临时修改；未修改前始终跟随解析后的外部初始值
+  const [draftSelection, setDraftSelection] = useState<{
+    equipmentId: string;
+    methodId: string;
+  } | null>(null);
   // 保存最后选择的方案对象，用于回调
   const [lastSelectedMethodState, setLastSelectedMethodState] = useState<{
     equipmentId: string;
     methodId: string;
     method: Method | undefined;
   } | null>(null);
-  const lastSelectedMethod =
-    lastSelectedMethodState?.equipmentId === tempEquipmentId &&
-    lastSelectedMethodState.methodId === tempMethodId
-      ? lastSelectedMethodState.method
-      : undefined;
 
   // 加载自定义数据
   useEffect(() => {
@@ -98,14 +93,11 @@ const EquipmentMethodPickerDrawer: React.FC<
     }
   }, [isOpen, dataLoaded]);
 
-  // 处理显示/隐藏动画
+  // 每次打开或外部选中值变化时清空抽屉内临时选择
   useEffect(() => {
     if (isOpen) {
-      // 同步外部状态到内部
-      if (selectedEquipmentId) {
-        setTempEquipmentId(selectedEquipmentId);
-      }
-      setTempMethodId(selectedMethodId || '');
+      setDraftSelection(null);
+      setLastSelectedMethodState(null);
     }
   }, [isOpen, selectedEquipmentId, selectedMethodId]);
 
@@ -122,6 +114,35 @@ const EquipmentMethodPickerDrawer: React.FC<
     const allEquipments = [...baseEquipments, ...customEquipments];
     return settings ? filterHiddenEquipments(allEquipments) : allEquipments;
   }, [customEquipments, settings]);
+
+  // 解析外部传入的初始器具和方案（复用 catalogReferences 单一真相）
+  const initialSelection = React.useMemo(
+    () =>
+      resolvePickerSelection(
+        { equipment: selectedEquipmentId, method: selectedMethodId },
+        customEquipments,
+        customMethodsByEquipment,
+        settings?.equipmentNameOverrides
+      ),
+    [
+      selectedEquipmentId,
+      selectedMethodId,
+      customEquipments,
+      customMethodsByEquipment,
+      settings?.equipmentNameOverrides,
+    ]
+  );
+
+  const tempEquipmentId =
+    draftSelection?.equipmentId ?? initialSelection.equipmentId;
+  const tempMethodId = draftSelection
+    ? draftSelection.methodId
+    : initialSelection.methodKey;
+  const lastSelectedMethod =
+    lastSelectedMethodState?.equipmentId === tempEquipmentId &&
+    lastSelectedMethodState.methodId === tempMethodId
+      ? lastSelectedMethodState.method
+      : undefined;
 
   // 获取当前器具的通用方案
   const commonMethodsForEquipment = React.useMemo(() => {
@@ -140,13 +161,20 @@ const EquipmentMethodPickerDrawer: React.FC<
     return customMethodsByEquipment[tempEquipmentId] || [];
   }, [tempEquipmentId, customMethodsByEquipment]);
 
+  const isInitialSelection =
+    Boolean(initialSelection.methodKey) &&
+    tempEquipmentId === initialSelection.equipmentId &&
+    tempMethodId === initialSelection.methodKey;
+  const shouldPassInitialParams =
+    isInitialSelection ||
+    (!initialSelection.methodKey && isCoffeeOnlyNoteParams(initialParams));
+
   // 处理器具选择
   const handleEquipmentSelect = useCallback(
     (equipmentId: string) => {
       triggerHaptic();
-      setTempEquipmentId(equipmentId);
       // 切换器具时清空方案选择
-      setTempMethodId('');
+      setDraftSelection({ equipmentId, methodId: '' });
       setLastSelectedMethodState(null);
     },
     [triggerHaptic]
@@ -156,7 +184,7 @@ const EquipmentMethodPickerDrawer: React.FC<
   const handleMethodSelect = useCallback(
     (methodId: string) => {
       triggerHaptic();
-      setTempMethodId(methodId);
+      setDraftSelection({ equipmentId: tempEquipmentId, methodId });
 
       // 找到选中的方案
       const allMethods = [
@@ -262,16 +290,8 @@ const EquipmentMethodPickerDrawer: React.FC<
             onMethodSelect={handleMethodSelect}
             onSkipMethodSelect={handleSkipMethodSelect}
             onParamsChange={handleParamsChange}
-            initialParams={
-              tempEquipmentId === selectedEquipmentId &&
-              tempMethodId === selectedMethodId
-                ? initialParams
-                : undefined
-            }
-            preserveMeasuredParams={
-              tempEquipmentId === selectedEquipmentId &&
-              tempMethodId === selectedMethodId
-            }
+            initialParams={shouldPassInitialParams ? initialParams : undefined}
+            preserveMeasuredParams={isInitialSelection}
           />
         </div>
 
