@@ -13,6 +13,7 @@ import CoffeeBeanFormModal from '@/components/coffee-bean/Form/Modal';
 import CoffeeBeanRatingModal from '../Rating/Modal';
 import _CoffeeBeanRanking from '../Ranking';
 import BottomActionBar from '@/components/layout/BottomActionBar';
+import { ArrowDown, Plus } from 'lucide-react';
 import { useCopy } from '@/lib/hooks/useCopy';
 import CopyFailureDrawer from '@/components/common/feedback/CopyFailureDrawer';
 import { beanToReadableText } from '@/lib/utils/jsonUtils';
@@ -2310,7 +2311,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
         <BottomActionBar
           buttons={[
             {
-              icon: '+',
+              icon: <Plus className="h-3.5 w-3.5" strokeWidth={2} />,
               text: '手动添加',
               onClick: () => {
                 // 沉浸式添加模式：触发事件打开详情页添加模式
@@ -2328,7 +2329,7 @@ const CoffeeBeans: React.FC<CoffeeBeansProps> = ({
               },
             },
             {
-              icon: '↓',
+              icon: <ArrowDown className="h-3.5 w-3.5" strokeWidth={2} />,
               text: '快速添加',
               onClick: () => {
                 if (onShowImport) onShowImport(selectedBeanState);

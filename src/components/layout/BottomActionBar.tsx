@@ -35,10 +35,17 @@ const BottomActionBar: React.FC<BottomActionBarProps> = ({
                 <button
                   type="button"
                   onClick={button.onClick}
-                  className={`flex items-center justify-center text-xs font-medium text-neutral-600 dark:text-neutral-400 ${button.className || ''}`}
+                  className={`inline-flex items-center justify-center gap-1 text-xs leading-4 font-medium text-neutral-600 transition-colors hover:text-neutral-900 active:opacity-70 dark:text-neutral-400 dark:hover:text-neutral-200 ${button.className || ''}`}
                 >
-                  {button.icon && <span className="mr-1">{button.icon}</span>}
-                  {button.text}
+                  {button.icon && (
+                    <span
+                      className="inline-flex shrink-0 items-center justify-center [&>svg]:h-3.5 [&>svg]:w-3.5"
+                      aria-hidden="true"
+                    >
+                      {button.icon}
+                    </span>
+                  )}
+                  <span>{button.text}</span>
                 </button>
               </React.Fragment>
             ))}

@@ -40,7 +40,7 @@ import { deriveNavigationSettings } from '@/lib/navigation/navigationSettings';
 import { getBooleanState, saveBooleanState } from '@/lib/core/statePersistence';
 import { getCommonMethodsForEquipment } from '@/lib/brewing/methodAvailability';
 
-import { Search, X, Shuffle } from 'lucide-react';
+import { ArrowDown, Plus, Search, X, Shuffle } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useLongPress } from '@/lib/hooks/useLongPress';
 // 分享模态框已移除，改为直接复制到剪贴板
@@ -951,12 +951,12 @@ const TabContent: React.FC<TabContentProps> = ({
         <BottomActionBar
           buttons={[
             {
-              icon: '+',
+              icon: <Plus className="h-3.5 w-3.5" strokeWidth={2} />,
               text: '新建方案',
               onClick: () => setShowCustomForm(true),
             },
             {
-              icon: '↓',
+              icon: <ArrowDown className="h-3.5 w-3.5" strokeWidth={2} />,
               text: '导入方案',
               onClick: () => setShowImportForm(true),
             },
