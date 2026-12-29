@@ -1,14 +1,19 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import { motion } from 'framer-motion';
 import { Flashlight, FlashlightOff } from 'lucide-react';
 import BeanCameraLayout, { type BeanCameraProps } from './BeanCameraLayout';
 import { showToast } from '@/components/common/feedback/LightToast';
-import { selectBrowserImage } from '@/lib/utils/selectBrowserImage';
 import CornerBorder from './CornerBorder';
 
-type CameraStatus = 'starting' | 'ready' | 'failed';
+type CameraStatus = 'starting' | 'ready';
 type CameraCapabilities = MediaTrackCapabilities & {
   torch?: boolean;
   zoom?: { min?: number; max?: number };
@@ -64,10 +69,14 @@ function createCameraPhotoFile(canvas: HTMLCanvasElement): Promise<File> {
 
 export default function WebBeanCamera({
   onCapture,
+  onFallback,
   ...layout
-}: BeanCameraProps) {
+}: BeanCameraProps & { onFallback?: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
+  const handleFallback = useEffectEvent(() => {
+    onFallback?.();
+  });
   const activeCameraPointersRef = useRef(
     new Map<number, { x: number; y: number }>()
   );
@@ -88,26 +97,38 @@ export default function WebBeanCamera({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    let stopped = false;
-    let timeout: number;
+    let disposed = false;
+    let failed = false;
+    let pausedByHide = false;
+    let session = 0;
+    let timeout: number | undefined;
     let frame: number | undefined;
-    const stop = () => {
-      stopped = true;
+
+    const releaseStream = () => {
+      session += 1;
       window.clearTimeout(timeout);
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if (frame !== undefined) {
+        window.cancelAnimationFrame(frame);
+        frame = undefined;
+      }
       cameraStreamRef.current?.getTracks().forEach(track => track.stop());
       cameraStreamRef.current = null;
       video.srcObject = null;
     };
 
-    const fail = () => {
-      if (stopped) return;
-      stop();
-      setCameraStatus('failed');
+    const fail = (forSession: number) => {
+      if (disposed || session !== forSession) return;
+      failed = true;
+      releaseStream();
+      handleFallback();
     };
 
-    async function start(video: HTMLVideoElement) {
-      timeout = window.setTimeout(fail, 15000);
+    async function start(targetVideo: HTMLVideoElement) {
+      const currentSession = session + 1;
+      session = currentSession;
+      failed = false;
+      setCameraStatus('starting');
+      timeout = window.setTimeout(() => fail(currentSession), 5000);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
@@ -117,27 +138,29 @@ export default function WebBeanCamera({
           },
           audio: false,
         });
-        if (stopped) {
+        if (disposed || session !== currentSession) {
           stream.getTracks().forEach(track => track.stop());
           return;
         }
 
         cameraStreamRef.current = stream;
         const [videoTrack] = stream.getVideoTracks();
-        if (!videoTrack || videoTrack.readyState === 'ended') return fail();
-        videoTrack.onended = fail;
-        video.srcObject = stream;
-        await video.play();
-        if (stopped) return;
+        if (!videoTrack || videoTrack.readyState === 'ended') {
+          return fail(currentSession);
+        }
+        videoTrack.onended = () => fail(currentSession);
+        targetVideo.srcObject = stream;
+        await targetVideo.play();
+        if (disposed || session !== currentSession) return;
 
         // 播放已启动时，首帧仍可能尚未送达。
         const waitForFrame = () => {
-          if (stopped) return;
+          if (disposed || session !== currentSession) return;
           if (
             videoTrack.muted ||
-            !video.videoWidth ||
-            !video.videoHeight ||
-            video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+            !targetVideo.videoWidth ||
+            !targetVideo.videoHeight ||
+            targetVideo.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
           ) {
             frame = window.requestAnimationFrame(waitForFrame);
             return;
@@ -166,12 +189,28 @@ export default function WebBeanCamera({
             .catch(() => setIsHardwareZoomSupported(false));
         }
       } catch {
-        fail();
+        fail(currentSession);
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (disposed || failed) return;
+      if (document.hidden) {
+        pausedByHide = true;
+        releaseStream();
+      } else if (pausedByHide) {
+        pausedByHide = false;
+        void start(video);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     void start(video);
-    return stop;
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      releaseStream();
+    };
   }, []);
 
   const handleToggleTorch = useCallback(async () => {
@@ -315,12 +354,8 @@ export default function WebBeanCamera({
   }, [cameraZoom, isHardwareZoomSupported]);
 
   const handleCapture = useCallback(() => {
-    if (cameraStatus === 'failed') {
-      onCapture(() => selectBrowserImage('camera'));
-      return;
-    }
     onCapture(captureCameraPhotoFile);
-  }, [cameraStatus, captureCameraPhotoFile, onCapture]);
+  }, [captureCameraPhotoFile, onCapture]);
 
   const viewfinder = (
     <div
@@ -333,6 +368,7 @@ export default function WebBeanCamera({
     >
       <video
         ref={videoRef}
+        autoPlay
         muted
         playsInline
         className="h-full w-full object-cover"
@@ -343,11 +379,6 @@ export default function WebBeanCamera({
         }}
       />
 
-      {cameraStatus === 'failed' && (
-        <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white">
-          无法预览摄像头，请检查浏览器权限或选择图片。
-        </p>
-      )}
       {cameraStatus === 'starting' && (
         <div className="pointer-events-none absolute inset-4 opacity-25">
           <CornerBorder position="top-left" />
@@ -400,8 +431,7 @@ export default function WebBeanCamera({
     <BeanCameraLayout
       {...layout}
       viewfinder={viewfinder}
-      handleCapture={cameraStatus === 'starting' ? undefined : handleCapture}
-      label={cameraStatus === 'failed' ? '选择图片' : '拍照'}
+      handleCapture={cameraStatus === 'ready' ? handleCapture : undefined}
     />
   );
 }

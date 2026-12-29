@@ -44,8 +44,18 @@ import {
   pickNativeGalleryImageFiles,
   shouldUseNativeGalleryPicker,
 } from '@/lib/utils/imageCapture';
+import { selectBrowserImage } from '@/lib/utils/selectBrowserImage';
 
 const WebBeanCamera = dynamic(() => import('./WebBeanCamera'), { ssr: false });
+const SYSTEM_CAMERA_KEY = 'beanImportUseSystemCamera';
+
+function canUseWebViewfinder() {
+  return (
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    Boolean(navigator.mediaDevices?.getUserMedia)
+  );
+}
 
 export interface BeanImportOptions {
   reviewBeforeSave: boolean;
@@ -229,6 +239,16 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
   // 多图识别是否正在进行
   const [isMultiRecognizing, setIsMultiRecognizing] = useState(false);
   const [isCameraCapturing, setIsCameraCapturing] = useState(false);
+  const [useSystemCamera, setUseSystemCamera] = useState(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        localStorage.getItem(SYSTEM_CAMERA_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
 
   const {
     autoFillRecognitionImage,
@@ -627,11 +647,11 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
 
   const capturePhoto = useCallback(
     async (takePhoto: () => Promise<File>) => {
-      if (cameraCaptureRef.current || isMultiRecognizing) return;
+      if (cameraCaptureRef.current || isMultiRecognizing) return false;
 
       if (selectedImages.length >= MAX_IMAGES) {
         showToast({ type: 'info', title: `最多保留 ${MAX_IMAGES} 张照片` });
-        return;
+        return false;
       }
 
       const capture = Symbol();
@@ -640,20 +660,22 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
 
       try {
         const file = await readRecognitionSourceImage(await takePhoto());
-        if (cameraCaptureRef.current !== capture) return;
+        if (cameraCaptureRef.current !== capture) return false;
         const image = createPendingImage(file);
         setSelectedImages(prev => [...prev, image]);
+        return true;
       } catch (error) {
         if (
           cameraCaptureRef.current !== capture ||
           isImageSelectionCancelled(error)
         ) {
-          return;
+          return false;
         }
         showToast({
           type: 'error',
           title: error instanceof Error ? error.message : '拍照失败',
         });
+        return false;
       } finally {
         if (cameraCaptureRef.current === capture) {
           cameraCaptureRef.current = null;
@@ -664,9 +686,38 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
     [isMultiRecognizing, selectedImages.length]
   );
 
+  const isSystemCameraMode = useCallback(
+    () =>
+      !Capacitor.isNativePlatform() &&
+      (useSystemCamera || !canUseWebViewfinder()),
+    [useSystemCamera]
+  );
+
+  const captureSystemPhoto = useCallback(async () => {
+    const captured = await capturePhoto(() => selectBrowserImage('camera'));
+    if (captured) {
+      setCurrentStep('multi-preview');
+    }
+  }, [capturePhoto]);
+
   const handleOpenCamera = useCallback(() => {
+    if (isSystemCameraMode()) {
+      void captureSystemPhoto();
+      return;
+    }
     setCurrentStep('camera-preview');
-  }, []);
+  }, [captureSystemPhoto, isSystemCameraMode]);
+
+  const handleWebCameraFallback = useCallback(() => {
+    setUseSystemCamera(true);
+    try {
+      localStorage.setItem(SYSTEM_CAMERA_KEY, '1');
+    } catch {
+      // 存储不可用时，本次会话内仍保持系统相机。
+    }
+    setCurrentStep(selectedImages.length ? 'multi-preview' : 'main');
+    showToast({ type: 'info', title: '实时预览不可用，已切换为系统相机' });
+  }, [selectedImages.length]);
 
   // 复制提示词 - 使用统一的 useCopy hook
   const handleCopyPrompt = useCallback(async () => {
@@ -884,7 +935,7 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
           whileTap={isMultiRecognizing ? undefined : { scale: 0.98 }}
           onClick={resetImportState}
           disabled={isMultiRecognizing}
-          className={`flex-1 rounded-full px-4 py-3 text-sm font-medium transition-colors ${
+          className={`flex-1 rounded-full px-3 py-3 text-sm font-medium transition-colors ${
             isMultiRecognizing
               ? 'bg-neutral-100 text-neutral-400 dark:bg-neutral-800 dark:text-neutral-500'
               : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-white'
@@ -892,11 +943,25 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
         >
           取消
         </motion.button>
+        {isSystemCameraMode() && selectedImages.length < MAX_IMAGES && (
+          <motion.button
+            whileTap={
+              isMultiRecognizing || isCameraCapturing
+                ? undefined
+                : { scale: 0.98 }
+            }
+            onClick={captureSystemPhoto}
+            disabled={isMultiRecognizing || isCameraCapturing}
+            className="flex-1 rounded-full bg-neutral-100 px-3 py-3 text-sm font-medium text-neutral-800 transition-colors disabled:opacity-40 dark:bg-neutral-800 dark:text-white"
+          >
+            继续拍照
+          </motion.button>
+        )}
         <motion.button
           whileTap={isMultiRecognizing ? undefined : { scale: 0.98 }}
           onClick={handleMultiRecognition}
           disabled={isMultiRecognizing || isCameraCapturing}
-          className={`flex-1 rounded-full px-4 py-3 text-sm font-medium transition-colors ${
+          className={`flex-1 rounded-full px-3 py-3 text-sm font-medium transition-colors ${
             isMultiRecognizing
               ? 'bg-neutral-200 text-neutral-500 dark:bg-neutral-700 dark:text-neutral-400'
               : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
@@ -916,21 +981,34 @@ const BeanImportModal: React.FC<BeanImportModalProps> = ({
       case 'json-input':
         return jsonInputContent;
       case 'camera-preview': {
-        const Camera = Capacitor.isNativePlatform()
-          ? NativeBeanCamera
-          : WebBeanCamera;
-        return showForm ? (
-          <Camera
+        if (!showForm) return null;
+        if (Capacitor.isNativePlatform()) {
+          return (
+            <NativeBeanCamera
+              photoCount={selectedImages.length}
+              canCapture={selectedImages.length < MAX_IMAGES}
+              busy={isCameraCapturing || isMultiRecognizing}
+              onCapture={capturePhoto}
+              onCancel={resetImportState}
+              onRecognize={handleMultiRecognition}
+            >
+              {thumbnails}
+            </NativeBeanCamera>
+          );
+        }
+        return (
+          <WebBeanCamera
             photoCount={selectedImages.length}
             canCapture={selectedImages.length < MAX_IMAGES}
             busy={isCameraCapturing || isMultiRecognizing}
             onCapture={capturePhoto}
             onCancel={resetImportState}
             onRecognize={handleMultiRecognition}
+            onFallback={handleWebCameraFallback}
           >
             {thumbnails}
-          </Camera>
-        ) : null;
+          </WebBeanCamera>
+        );
       }
       case 'multi-preview':
         return multiPreviewContent;

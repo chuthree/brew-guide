@@ -76,7 +76,9 @@ function button(label: string) {
 }
 
 beforeEach(async () => {
+  localStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
   let photoId = 0;
   vi.stubGlobal(
@@ -245,6 +247,59 @@ it('opens and releases the viewfinder only on the web', async () => {
   expect(Camera.getPhoto).not.toHaveBeenCalled();
   await act(async () => button('取消').click());
   expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it('switches to system camera permanently after web viewfinder fails', async () => {
+  vi.mocked(Capacitor.getPlatform).mockReturnValue('web');
+  getUserMedia.mockRejectedValueOnce(new Error('Camera failed'));
+  const photo = new File([new Uint8Array([255, 216, 255])], 'bean.jpg', {
+    type: 'image/jpeg',
+  });
+  vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (
+    this: HTMLInputElement
+  ) {
+    Object.defineProperty(this, 'files', { value: [photo] });
+    this.dispatchEvent(new Event('change'));
+  });
+
+  await act(async () => {
+    button('拍照识别咖啡豆').click();
+    await import('./WebBeanCamera');
+  });
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(container.querySelector('video')).toBeNull();
+  expect(localStorage.getItem('beanImportUseSystemCamera')).toBe('1');
+  expect(showToast).toHaveBeenCalledWith({
+    type: 'info',
+    title: '实时预览不可用，已切换为系统相机',
+  });
+
+  await act(async () => button('拍照识别咖啡豆').click());
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(container.querySelectorAll('img')).toHaveLength(1);
+  expect(button('继续拍照')).toBeDefined();
+
+  await act(async () => button('继续拍照').click());
+  expect(container.querySelectorAll('img')).toHaveLength(2);
+});
+
+it('uses system camera directly when web viewfinder is unavailable', async () => {
+  vi.mocked(Capacitor.getPlatform).mockReturnValue('web');
+  vi.stubGlobal('isSecureContext', false);
+  const photo = new File([new Uint8Array([255, 216, 255])], 'bean.jpg', {
+    type: 'image/jpeg',
+  });
+  vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (
+    this: HTMLInputElement
+  ) {
+    Object.defineProperty(this, 'files', { value: [photo] });
+    this.dispatchEvent(new Event('change'));
+  });
+
+  await act(async () => button('拍照识别咖啡豆').click());
+  expect(getUserMedia).not.toHaveBeenCalled();
+  expect(container.querySelector('video')).toBeNull();
+  expect(container.querySelectorAll('img')).toHaveLength(1);
 });
 
 it('ignores duplicate taps and a photo returned after closing the import drawer', async () => {
