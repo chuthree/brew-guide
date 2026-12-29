@@ -81,4 +81,31 @@ describe('WebDAV sync transport', () => {
     );
     expect(request?.body).toBeUndefined();
   });
+
+  it('creates missing remotePath during testConnection and cleans up the probe file', async () => {
+    const objectNotFound =
+      '<d:error xmlns:d="DAV:"><s:exception>ObjectNotFound</s:exception><s:message>The resource of this location does not exist</s:message></d:error>';
+    let uploadedBody = '';
+
+    fetch
+      .mockResolvedValueOnce(new Response(objectNotFound, { status: 404 }))
+      .mockResolvedValueOnce(new Response(objectNotFound, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockImplementationOnce(async (_url, init) => {
+        uploadedBody = String(init?.body ?? '');
+        return new Response(null, { status: 201 });
+      })
+      .mockImplementationOnce(async () => new Response(uploadedBody, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    expect(await client().testConnection()).toBe(true);
+    expect(fetch.mock.calls.map(([url, init]) => [init?.method, url])).toEqual([
+      ['PUT', expect.stringMatching(/^https:\/\/dav\.example\.com\/brew\/\.brew-guide-connection-test-.*\.json$/)],
+      ['PROPFIND', 'https://dav.example.com/brew'],
+      ['MKCOL', 'https://dav.example.com/brew'],
+      ['PUT', expect.stringMatching(/^https:\/\/dav\.example\.com\/brew\/\.brew-guide-connection-test-.*\.json$/)],
+      ['GET', expect.stringMatching(/^https:\/\/dav\.example\.com\/brew\/\.brew-guide-connection-test-.*\.json$/)],
+      ['DELETE', expect.stringMatching(/^https:\/\/dav\.example\.com\/brew\/\.brew-guide-connection-test-.*\.json$/)],
+    ]);
+  });
 });

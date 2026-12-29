@@ -708,6 +708,7 @@ const DataSettings: React.FC<DataSettingsProps> = ({
       {/* WebDAV 配置教程 */}
       <WebDAVTutorialModal
         proxyUrl={webdavSettings.proxyUrl}
+        remotePath={webdavSettings.remotePath}
         onProxyChange={value => handleWebDAVSettingChange('proxyUrl', value)}
         isOpen={showWebDAVTutorial}
         onClose={() => setShowWebDAVTutorial(false)}
@@ -715,6 +716,7 @@ const DataSettings: React.FC<DataSettingsProps> = ({
           url: string;
           username: string;
           password: string;
+          remotePath: string;
         }) => {
           // 更新 WebDAV 配置（不修改 enabled，只更新配置和连接状态）
           const newWebDAVSettings: WebDAVSyncSettings = {
@@ -722,6 +724,7 @@ const DataSettings: React.FC<DataSettingsProps> = ({
             url: config.url,
             username: config.username,
             password: config.password,
+            remotePath: config.remotePath,
             lastConnectionSuccess: true,
           };
 

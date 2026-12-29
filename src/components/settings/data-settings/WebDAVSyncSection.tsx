@@ -16,7 +16,6 @@ import type { SyncResult as WebDAVSyncResult } from '@/lib/webdav/types';
 import type { BackupRecord } from '@/lib/s3/types';
 import { useSyncSection } from '@/lib/hooks/useSyncSection';
 import { SettingsOptions } from '../Settings';
-import WebDAVTutorialModal from './WebDAVTutorialModal';
 import { showToast } from '@/components/common/feedback/LightToast';
 import { showErrorReport } from '@/lib/feedback/errorReport';
 import { OverwriteStop } from '@/lib/data/overwriteStop';
@@ -76,7 +75,6 @@ export const WebDAVSyncSection: React.FC<WebDAVSyncSectionProps> = ({
   const [syncManager, setSyncManager] = useState<WebDAVSyncManager | null>(
     null
   );
-  const [showTutorial, setShowTutorial] = useState(false);
   const [showBackupDrawer, setShowBackupDrawer] = useState(false);
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -134,37 +132,6 @@ export const WebDAVSyncSection: React.FC<WebDAVSyncSectionProps> = ({
       default:
         return '未配置';
     }
-  };
-
-  // ============================================
-  // 教程完成回调
-  // ============================================
-
-  const handleTutorialComplete = async (config: {
-    url: string;
-    username: string;
-    password: string;
-  }) => {
-    onSettingChange('url', config.url);
-    onSettingChange('username', config.username);
-    onSettingChange('password', config.password);
-    onSettingChange('lastConnectionSuccess', true);
-
-    setExpanded(true);
-    setStatus('connected');
-
-    const manager = new WebDAVSyncManager();
-    await manager.initialize({
-      url: config.url,
-      username: config.username,
-      password: config.password,
-      remotePath: settings.remotePath,
-      proxyUrl: settings.proxyUrl,
-    });
-    setSyncManager(manager);
-
-    notifyCloudSyncStatusChange();
-    triggerHaptic('light');
   };
 
   // ============================================
@@ -550,15 +517,6 @@ export const WebDAVSyncSection: React.FC<WebDAVSyncSectionProps> = ({
         backups={backups}
         onRestore={handleRestoreBackup}
         isRestoring={isRestoring}
-      />
-
-      {/* WebDAV 配置教程 */}
-      <WebDAVTutorialModal
-        proxyUrl={settings.proxyUrl}
-        onProxyChange={handleProxyChange}
-        isOpen={showTutorial}
-        onClose={() => setShowTutorial(false)}
-        onComplete={handleTutorialComplete}
       />
     </>
   );

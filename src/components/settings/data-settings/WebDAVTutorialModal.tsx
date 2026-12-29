@@ -8,6 +8,7 @@ import { showToast } from '@/components/common/feedback/LightToast';
 import { showErrorReport } from '@/lib/feedback/errorReport';
 import { useModalHistory } from '@/lib/hooks/useModalHistory';
 import { WebDAVSyncManager } from '@/lib/webdav/syncManager';
+import { defaultWebDAVSettings } from '@/lib/hooks/useCloudSyncSettings';
 import { CloudProxySetting } from './shared/CloudProxySetting';
 import { handleExternalUrlClick } from '@/lib/utils/openExternalUrl';
 
@@ -23,6 +24,7 @@ type TutorialStep = 'intro' | 'download' | 'register' | 'config' | 'complete';
 
 interface WebDAVTutorialModalProps {
   proxyUrl?: string;
+  remotePath?: string;
   onProxyChange: (value: string) => void;
   isOpen: boolean;
   onClose: () => void;
@@ -30,6 +32,7 @@ interface WebDAVTutorialModalProps {
     url: string;
     username: string;
     password: string;
+    remotePath: string;
   }) => void;
 }
 
@@ -38,13 +41,14 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
   onClose,
   onComplete,
   proxyUrl,
+  remotePath,
   onProxyChange,
 }) => {
   // 当前步骤
   const [currentStep, setCurrentStep] = useState<TutorialStep>('intro');
   // 表单数据
   const [formData, setFormData] = useState({
-    url: 'https://dav.jianguoyun.com/dav/',
+    url: defaultWebDAVSettings.url,
     username: '',
     password: '',
   });
@@ -75,7 +79,7 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
   const handleClose = useCallback(() => {
     setCurrentStep('intro');
     setFormData({
-      url: 'https://dav.jianguoyun.com/dav/',
+      url: defaultWebDAVSettings.url,
       username: '',
       password: '',
     });
@@ -98,7 +102,10 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
 
   // 测试连接
   const testConnection = useCallback(async () => {
-    if (!formData.url || !formData.username || !formData.password) {
+    const url = formData.url.trim();
+    const username = formData.username.trim();
+    const password = formData.password;
+    if (!url || !username || !password) {
       showToast({ type: 'error', title: '请填写完整的配置信息' });
       return;
     }
@@ -106,21 +113,24 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
     setIsConnecting(true);
 
     try {
+      const targetRemotePath =
+        remotePath?.trim() || defaultWebDAVSettings.remotePath;
       const manager = new WebDAVSyncManager();
       const connected = await manager.initialize({
-        url: formData.url,
-        username: formData.username,
-        password: formData.password,
-        remotePath: '',
+        url,
+        username,
+        password,
+        remotePath: targetRemotePath,
         proxyUrl,
       });
 
       if (connected) {
         // 测试成功后直接回调并进入完成步骤
         onComplete({
-          url: formData.url,
-          username: formData.username,
-          password: formData.password,
+          url,
+          username,
+          password,
+          remotePath: targetRemotePath,
         });
         goToNextStep();
       } else {
@@ -139,7 +149,7 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
     } finally {
       setIsConnecting(false);
     }
-  }, [formData, proxyUrl, goToNextStep, onComplete]);
+  }, [formData, proxyUrl, remotePath, goToNextStep, onComplete]);
 
   // 介绍步骤内容
   const introContent = (
@@ -264,6 +274,13 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
     </>
   );
 
+  const canTestConnection = Boolean(
+    formData.url.trim() &&
+      formData.username.trim() &&
+      formData.password &&
+      !isConnecting
+  );
+
   // 配置步骤内容
   const configContent = (
     <>
@@ -289,6 +306,8 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
           <SettingRow label="服务器地址" expandControl>
             <SettingInput
               aria-label="服务器地址"
+              autoCapitalize="none"
+              spellCheck={false}
               type="url"
               value={formData.url}
               onChange={e =>
@@ -302,6 +321,8 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
           <SettingRow label="账号" expandControl>
             <SettingInput
               aria-label="账号"
+              autoCapitalize="none"
+              spellCheck={false}
               type="email"
               value={formData.username}
               onChange={e =>
@@ -319,6 +340,8 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
           <SettingRow label="应用密码" expandControl isLast>
             <SettingInput
               aria-label="应用密码"
+              autoCapitalize="none"
+              spellCheck={false}
               type="password"
               value={formData.password}
               onChange={e =>
@@ -343,15 +366,11 @@ const WebDAVTutorialModal: React.FC<WebDAVTutorialModalProps> = ({
             上一步
           </motion.button>
           <motion.button
-            whileTap={
-              !formData.username || !formData.password || isConnecting
-                ? undefined
-                : { scale: 0.98 }
-            }
+            whileTap={canTestConnection ? { scale: 0.98 } : undefined}
             onClick={testConnection}
-            disabled={!formData.username || !formData.password || isConnecting}
+            disabled={!canTestConnection}
             className={`flex-1 rounded-full px-4 py-3 text-sm font-medium transition-colors ${
-              formData.username && formData.password && !isConnecting
+              canTestConnection
                 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                 : 'bg-neutral-100 text-neutral-400 dark:bg-neutral-800 dark:text-neutral-500'
             }`}
