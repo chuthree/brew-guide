@@ -27,6 +27,8 @@ interface MethodSelectorProps {
   preserveMeasuredParams?: boolean;
   /** 是否显示顶部的跳过方案选项，默认 true */
   showSkipOption?: boolean;
+  /** 是否将参数修改和还原持久化到全局 methodParamOverrides（仅手动添加笔记开启） */
+  persistOverrides?: boolean;
   searchQuery?: string;
   allowCreate?: boolean;
   onSearchComplete?: () => void;
@@ -108,6 +110,7 @@ const MethodSelector: React.FC<MethodSelectorProps> = ({
   initialParams,
   preserveMeasuredParams = false,
   showSkipOption = true,
+  persistOverrides = false,
   searchQuery = '',
   allowCreate = false,
   onSearchComplete,
@@ -175,7 +178,13 @@ const MethodSelector: React.FC<MethodSelectorProps> = ({
   );
   const selectedMethodElementRef = useRef<HTMLDivElement | null>(null);
 
-  // 直接获取 methodParamOverrides 对象
+  // Store 方法与覆盖参数
+  const setMethodParamOverride = useSettingsStore(
+    state => state.setMethodParamOverride
+  );
+  const clearMethodParamOverride = useSettingsStore(
+    state => state.clearMethodParamOverride
+  );
   const methodParamOverrides = useSettingsStore(
     state => state.settings.methodParamOverrides
   );
@@ -411,11 +420,21 @@ const MethodSelector: React.FC<MethodSelectorProps> = ({
   // 还原方案参数
   const handleResetParams = useCallback(
     (method: Method) => {
+      if (persistOverrides) {
+        const methodId = method.id || method.name;
+        void clearMethodParamOverride(selectedEquipment, methodId);
+      }
       setEditingValues(extractEditingValues(method, isEspresso));
       setEffectiveParams(method.params);
       onParamsChange(method);
     },
-    [isEspresso, onParamsChange]
+    [
+      persistOverrides,
+      selectedEquipment,
+      clearMethodParamOverride,
+      isEspresso,
+      onParamsChange,
+    ]
   );
 
   // 参数更新 - 简单直接，不做过多干涉
@@ -442,6 +461,23 @@ const MethodSelector: React.FC<MethodSelectorProps> = ({
       };
       setEffectiveParams(updatedMethod.params);
 
+      if (persistOverrides) {
+        const methodId = method.id || method.name;
+        void setMethodParamOverride(selectedEquipment, methodId, {
+          coffee: updatedMethod.params.coffee,
+          water: isEspresso
+            ? (updatedMethod.params.liquidWeight ?? updatedMethod.params.water)
+            : updatedMethod.params.water,
+          ratio: updatedMethod.params.ratio,
+          grindSize: updatedMethod.params.grindSize,
+          temp: updatedMethod.params.temp,
+          extractionTime:
+            isEspresso && updatedMethod.params.extractionTime !== undefined
+              ? updatedMethod.params.extractionTime
+              : undefined,
+        });
+      }
+
       onParamsChange(updatedMethod);
     },
     [
@@ -450,6 +486,9 @@ const MethodSelector: React.FC<MethodSelectorProps> = ({
       editingValues,
       effectiveParams,
       isEspresso,
+      persistOverrides,
+      selectedEquipment,
+      setMethodParamOverride,
       onParamsChange,
     ]
   );
@@ -559,8 +598,9 @@ const MethodSelector: React.FC<MethodSelectorProps> = ({
                 {method.name}
               </h3>
               {isSelected &&
-                JSON.stringify(effectiveParams) !==
-                  JSON.stringify(method.params) && (
+                ((persistOverrides && override != null) ||
+                  JSON.stringify(effectiveParams) !==
+                    JSON.stringify(method.params)) && (
                   <button
                     type="button"
                     onClick={e => {

@@ -759,6 +759,7 @@ const BrewingNoteFormModal: React.FC<BrewingNoteFormModalProps> = ({
                 searchQuery={searchQuery}
                 onSearchComplete={closeSearch}
                 allowCreate
+                persistOverrides
                 selectedEquipment={methodStepEquipmentId}
                 selectedMethod={selectedMethodId}
                 initialParams={
